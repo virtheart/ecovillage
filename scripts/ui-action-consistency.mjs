@@ -90,7 +90,9 @@ const evaluate = async (scenario) => {
         core.state.addBuilding({ id: 't_bld', defId: ${JSON.stringify(scenario.building)}, tx: TX, ty: TY, level: 1, progress: 0, animals: [], inventory: [{ itemId: 'egg', count: 3 }], residents: [], powered: true, poweredBy: [], builtDay: 1 });
         world.setOccupancy(TX, TY, { kind: 'building', refId: 't_bld' });
       }
-      core.tapAt(TX, TY);
+      // 只瞄准、不动手：tapAt 现在会把活直接干了，按钮文案就成了"下一步"，
+      // 而本测试要验的是"对着这一块地，按钮说的和核心做的是否同一件事"。
+      core.selector.setTapTile(TX, TY);
       if (${JSON.stringify(scenario.giveItem || null)}) {
         const it = ${JSON.stringify(scenario.giveItem)};
         const s0 = st.player.inventory.find((x) => x.itemId === it);

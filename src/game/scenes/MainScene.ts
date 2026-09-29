@@ -48,6 +48,8 @@ export class MainScene extends Phaser.Scene {
     reportProgress(0.99, '生成世界…');
     this.audio = new AudioManager();
     this.core = createCore();
+    // 核心只说"去哪"，怎么走属于场景（相机/输入都在这里）
+    this.core.onRequestMove = (worldX, worldY) => this.inputCtl?.walkTo(worldX, worldY);
 
     void this.core.boot().then((mode) => {
       this.buildViews();
@@ -158,7 +160,7 @@ export class MainScene extends Phaser.Scene {
           clientY - rect.top,
           new Phaser.Math.Vector2()
         );
-        this.core.tapAt(Math.floor(world.x / TILE_SIZE), Math.floor(world.y / TILE_SIZE));
+        this.report(this.core.tapAt(Math.floor(world.x / TILE_SIZE), Math.floor(world.y / TILE_SIZE)));
       },
       reset: () => {
         this.joystickVector.x = 0;
@@ -176,7 +178,7 @@ export class MainScene extends Phaser.Scene {
     this.hud.setOrientation(this.scale.width >= this.scale.height);
   }
 
-  private report(outcome: WorkOutcome | void): void {
+  private report(outcome: WorkOutcome | null | void): void {
     if (!outcome || typeof outcome !== 'object') return;
     if (outcome.sfx) this.audio.playSfx(outcome.sfx);
     if (outcome.toast) emit(GameEvent.Toast, outcome.toast);
@@ -202,12 +204,7 @@ export class MainScene extends Phaser.Scene {
       cycle: (dir) => this.core.cycleTool(dir),
       toggleBuild: () => this.core.setBuildMode(null),
       cancelBuild: () => this.core.setBuildMode(null),
-      panel: (name) => this.hud?.openPanel(name),
-      interactAt: (tx, ty) => {
-        this.core.tapAt(tx, ty);
-        const target = this.core.view.target;
-        if (target.inRange) this.report(this.core.primaryAction());
-      }
+      panel: (name) => this.hud?.openPanel(name)
     });
 
     // 音频必须等用户手势解锁（移动端策略）
@@ -226,6 +223,8 @@ export class MainScene extends Phaser.Scene {
   override update(_time: number, deltaMs: number): void {
     if (!this.core || !this.ready) return;
     this.core.tick(deltaMs);
+    // 点击远处地块→走近后自动补做的那一次动作，反馈仍然从这里出
+    this.report(this.core.takeAutoOutcome());
     const view = this.core.view;
 
     const intent = this.inputCtl.moveIntent(view.state.player.px, view.state.player.py);

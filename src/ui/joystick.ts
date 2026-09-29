@@ -7,6 +7,8 @@ import { h } from './render';
  *  · 只跟踪第一个触点，其余手指（点动作键 / 双指缩放）被忽略
  *  · 死区 0.18：小幅抖动不产生位移；推到底（≥0.88）自动进入跑步
  *  · 松手 / 触点丢失 / 窗口失焦 一律回零，避免玩家"卡住往前走"
+ *  · 热区里**没推开**的一次轻点当作点地交给世界 —— 这块热区有 52vw×168px，
+ *    正好是拇指最够得着的地方，全吞掉就等于"点地面没反应"。
  */
 
 const DEAD_ZONE = 0.18;
@@ -14,6 +16,10 @@ const RUN_THRESHOLD = 0.88;
 /** 摇杆可移动半径（px），与 .js-base 尺寸对应 */
 const THROW_RADIUS = 56;
 const BASE_SIZE = 128;
+/** 手指移动超过这个距离就不算"轻点" */
+const TAP_SLOP = 14;
+/** 按住超过这个时间也不算轻点（是在瞄准/犹豫） */
+const TAP_MAX_MS = 600;
 
 export interface JoystickApi {
   reset(): void;
@@ -21,7 +27,11 @@ export interface JoystickApi {
   destroy(): void;
 }
 
-export function createJoystick(zone: HTMLElement, sink: ControlSink): JoystickApi {
+export function createJoystick(
+  zone: HTMLElement,
+  sink: ControlSink,
+  isBlocked: () => boolean = () => false
+): JoystickApi {
   const base = h('div', { class: 'js-base' }, h('div', { class: 'js-run-ring' }));
   const knob = h('div', { class: 'js-knob' });
   zone.appendChild(base);
@@ -34,6 +44,10 @@ export function createJoystick(zone: HTMLElement, sink: ControlSink): JoystickAp
   let lastAxis = 0;
   let lastRun = false;
   let dragging = false;
+  let tapStartX = 0;
+  let tapStartY = 0;
+  let tapStartAt = 0;
+  let tapCandidate = false;
 
   const zoneRect = (): DOMRect => zone.getBoundingClientRect();
 
@@ -58,6 +72,7 @@ export function createJoystick(zone: HTMLElement, sink: ControlSink): JoystickAp
   const reset = (): void => {
     dragging = false;
     pointerId = null;
+    tapCandidate = false;
     if (lastAxis !== 0) {
       lastAxis = 0;
       writeAxis(0, 0);
@@ -78,12 +93,17 @@ export function createJoystick(zone: HTMLElement, sink: ControlSink): JoystickAp
     originY = Math.min(Math.max(clientY - rect.top, half * 0.5), Math.max(rect.height - half * 0.5, half * 0.5));
     pointerId = id;
     dragging = true;
+    tapStartX = clientX;
+    tapStartY = clientY;
+    tapStartAt = performance.now();
+    tapCandidate = true;
     zone.classList.add('active');
     placeVisual(originX, originY, 0, 0);
   };
 
   const move = (clientX: number, clientY: number): void => {
     if (!dragging) return;
+    if (Math.hypot(clientX - tapStartX, clientY - tapStartY) > TAP_SLOP) tapCandidate = false;
     const rect = zoneRect();
     const rawX = clientX - rect.left - originX;
     const rawY = clientY - rect.top - originY;
@@ -136,8 +156,11 @@ export function createJoystick(zone: HTMLElement, sink: ControlSink): JoystickAp
     for (let i = 0; i < event.changedTouches.length; i += 1) {
       const touch = event.changedTouches[i];
       if (touch && touch.identifier === pointerId) {
+        const stayed = tapCandidate && Math.hypot(touch.clientX - tapStartX, touch.clientY - tapStartY) <= TAP_SLOP;
+        const quick = performance.now() - tapStartAt <= TAP_MAX_MS;
         event.preventDefault();
         reset();
+        if (stayed && quick && !isBlocked()) sink.tapAtScreen(touch.clientX, touch.clientY);
         return;
       }
     }

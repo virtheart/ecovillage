@@ -79,7 +79,12 @@ export interface GameCoreAPI {
   /** 建造合法性：与 place() 同一判定，供预览轮廓着色 */
   canPlaceBuilding(defId: string, tx: number, ty: number): boolean;
   tryBuildAt(tx: number, ty: number): WorkOutcome;
-  tapAt(tx: number, ty: number): void;
+  /** 点某块地：近则当场干活，远则请求走近后自动补上这次动作 */
+  tapAt(tx: number, ty: number): WorkOutcome | null;
+  /** 场景注入：核心请求把玩家移动到某世界坐标（点击远处地块时先走近） */
+  onRequestMove: ((worldX: number, worldY: number) => void) | null;
+  /** 取走核心在 tick 内自行触发的动作反馈（点远处地块→走近→自动干活），每帧调用 */
+  takeAutoOutcome(): WorkOutcome | null;
   sell(itemId: string, count: number): WorkOutcome;
   sellAll(): WorkOutcome;
   craft(recipeId: string): WorkOutcome;

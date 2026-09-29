@@ -308,9 +308,48 @@ export class GameCore implements GameCoreAPI {
   tick(deltaMs: number): void {
     if (!this.started || this.paused) return;
     this.syncToolsFromInventory();
+    this.gameTimeMs += deltaMs;
     this.time.update(deltaMs);
     this.autoSave?.tick(Date.now());
     this.dressPassiveArea(deltaMs);
+    this.resolvePendingAct(deltaMs);
+  }
+
+  /** 走近后自动补上那一次操作；走不过去就如实说，不让玩家对着静止的角色发呆 */
+  private resolvePendingAct(deltaMs: number): void {
+    const pending = this.pendingAct;
+    if (!pending) return;
+
+    const target = this.selector.current();
+    if (target.tx === pending.tx && target.ty === pending.ty && target.inRange) {
+      this.pendingAct = null;
+      this.autoOutcome = this.primaryAction();
+      return;
+    }
+
+    const px = this.state.player.px;
+    const py = this.state.player.py;
+    const moved = Math.hypot(px - (pending.lastX ?? px), py - (pending.lastY ?? py));
+    pending.lastX = px;
+    pending.lastY = py;
+    pending.stuckMs = moved < 1 ? (pending.stuckMs ?? 0) + deltaMs : 0;
+    if ((pending.stuckMs ?? 0) > 1200) {
+      this.pendingAct = null;
+      this.autoOutcome = {
+        ok: false,
+        toast: { message: '这条路被挡住了，绕一下再点', kind: 'warn' as ToastKind }
+      };
+      return;
+    }
+    // 6 秒还没到（玩家中途拿摇杆去了别处）就作废，免得他早就走开了却突然干起活
+    if (this.gameTimeMs - pending.sinceMs > 6000) this.pendingAct = null;
+  }
+
+  /** 取走核心在 tick 内自行触发的动作反馈，由场景层转成音效/飘字/动画 */
+  takeAutoOutcome(): WorkOutcome | null {
+    const outcome = this.autoOutcome;
+    this.autoOutcome = null;
+    return outcome;
   }
 
   /** 造出或买到工具物品即解锁对应工具 */
@@ -588,14 +627,37 @@ export class GameCore implements GameCoreAPI {
     };
   }
 
-  tapAt(tx: number, ty: number): void {
+  /**
+   * 点某块地的唯一入口：近了就当场干活，远了就请求走近并把动作挂起。
+   * 返回值交给场景层播音效/飘字；null 表示这次点击只在赶路。
+   */
+  tapAt(tx: number, ty: number): WorkOutcome | null {
     this.selector.setTapTile(tx, ty);
     if (this.buildMode) {
-      const outcome = this.tryBuildAt(tx, ty);
-      if (outcome.toast) emit(GameEvent.Toast, outcome.toast);
-      if (outcome.popup) emit(GameEvent.WorldPopup, outcome.popup);
+      this.pendingAct = null;
+      return this.tryBuildAt(tx, ty);
     }
+    if (this.selector.current().inRange) {
+      this.pendingAct = null;
+      return this.primaryAction();
+    }
+    this.pendingAct = { tx, ty, sinceMs: this.gameTimeMs };
+    this.onRequestMove?.(tx * TILE_SIZE + TILE_SIZE / 2, ty * TILE_SIZE + TILE_SIZE / 2);
+    return null;
   }
+
+  /** 由 MainScene 注入：请求把玩家朝某世界坐标移动 */
+  onRequestMove: ((worldX: number, worldY: number) => void) | null = null;
+  private pendingAct: {
+    tx: number;
+    ty: number;
+    sinceMs: number;
+    lastX?: number;
+    lastY?: number;
+    stuckMs?: number;
+  } | null = null;
+  private autoOutcome: WorkOutcome | null = null;
+  private gameTimeMs = 0;
 
   // -------------------------------------------------------------------------
   // 经济 / 制作 / 订单 / 科技

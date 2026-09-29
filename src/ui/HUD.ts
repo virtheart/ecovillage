@@ -166,7 +166,9 @@ export function createHUD(): HUD {
       });
     }
 
-    if (joystickZone && sink) joystick = createJoystick(joystickZone, sink);
+    if (joystickZone && sink) {
+      joystick = createJoystick(joystickZone, sink, () => !mounted || panels?.current() != null);
+    }
 
     if (actionZone && sink) {
       actionPad = createActionPad(actionZone, {

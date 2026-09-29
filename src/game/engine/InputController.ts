@@ -32,7 +32,6 @@ export class InputController {
   private onToggleBuild: (() => void) | null = null;
   private onCancelBuild: (() => void) | null = null;
   private onOpenPanel: ((name: string) => void) | null = null;
-  private onInteractAtTile: ((tx: number, ty: number) => void) | null = null;
   /** 点地寻路目标（世界坐标），null 表示无 */
   private moveTarget: Phaser.Math.Vector2 | null = null;
 
@@ -52,14 +51,12 @@ export class InputController {
     toggleBuild?: () => void;
     cancelBuild?: () => void;
     panel?: (name: string) => void;
-    interactAt?: (tx: number, ty: number) => void;
   }): void {
     this.onToolSelect = handler.tool ?? null;
     this.onCycleTool = handler.cycle ?? null;
     this.onToggleBuild = handler.toggleBuild ?? null;
     this.onCancelBuild = handler.cancelBuild ?? null;
     this.onOpenPanel = handler.panel ?? null;
-    this.onInteractAtTile = handler.interactAt ?? null;
   }
 
   create(): void {
@@ -87,7 +84,8 @@ export class InputController {
       });
     }
 
-    // 点地寻路 / 点击交互（移动端主要操作方式）
+    // 点地寻路：这里只管走路。对地块"干活"由 HUD 的 tapAtScreen → core.tapAt 负责，
+    // 两处都响一次点击会把同一块地连做两遍。
     this.scene.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       if (pointer.wasTouch && this.pointerOverHud(pointer)) return;
       const world = this.scene.cameras.main.getWorldPoint(
@@ -96,9 +94,6 @@ export class InputController {
         new Phaser.Math.Vector2()
       );
       this.moveTarget = world;
-      const tx = Math.floor(world.x / 32);
-      const ty = Math.floor(world.y / 32);
-      this.onInteractAtTile?.(tx, ty);
     });
   }
 
@@ -173,6 +168,11 @@ export class InputController {
 
   clearMoveTarget(): void {
     this.moveTarget = null;
+  }
+
+  /** 供核心请求"先走到这里"（一次点击完成走近并执行动作） */
+  walkTo(worldX: number, worldY: number): void {
+    this.moveTarget = new Phaser.Math.Vector2(worldX, worldY);
   }
 
   hasMoveTarget(): boolean {
