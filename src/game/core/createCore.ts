@@ -63,6 +63,19 @@ import type { WorkOutcome } from '../GameCoreAPI';
 const SEED_KEY = 'ecovillage.worldSeed';
 /** 设施面板的"就近建筑"判定半径（tile）：超出就不该把远处的建筑当成当前目标 */
 const NEARBY_BUILDING_TILES = 4;
+/**
+ * 工具物品 → 可用工具。player.tools 若只靠开局写死，玩家造出/买下鱼竿也永远用不了它，
+ * §16 钓鱼就成了死内容；这里按背包自动解锁。
+ */
+const TOOL_ITEMS: Record<string, ToolType> = {
+  axe: ToolType.Axe,
+  hoe: ToolType.Hoe,
+  pickaxe: ToolType.Pickaxe,
+  watering_can: ToolType.WateringCan,
+  fishing_rod: ToolType.FishingRod,
+  sickle: ToolType.Sickle,
+  shovel: ToolType.Shovel
+};
 
 const ORDERS_BY_ID: Record<string, OrderDefinition> = Object.fromEntries(
   ORDERS.map((o) => [o.id, o])
@@ -294,9 +307,18 @@ export class GameCore implements GameCoreAPI {
 
   tick(deltaMs: number): void {
     if (!this.started || this.paused) return;
+    this.syncToolsFromInventory();
     this.time.update(deltaMs);
     this.autoSave?.tick(Date.now());
     this.dressPassiveArea(deltaMs);
+  }
+
+  /** 造出或买到工具物品即解锁对应工具 */
+  private syncToolsFromInventory(): void {
+    for (const [itemId, tool] of Object.entries(TOOL_ITEMS)) {
+      if (this.state.player.tools.includes(tool)) continue;
+      if (Inv.has(this.state, itemId, 1)) this.state.player.tools.push(tool);
+    }
   }
 
   /** 远处只做最廉价的水分弛豫，真正的生长留给日结算（§52 Active/Passive 分区） */
@@ -348,17 +370,26 @@ export class GameCore implements GameCoreAPI {
   // 主动作：一块地一次点到位（移动端核心交互）
   // -------------------------------------------------------------------------
 
-  primaryAction(): WorkOutcome {
+  /**
+   * 动作决策的唯一出口：primaryAction 与 HUD 按钮文案共用同一个判断，
+   * 杜绝"按钮显示翻土、按下去却在砍树"这类文案与行为分叉。
+   */
+  private decideAction(): { verb: Verb; target: WorkTarget; enabled: boolean; reason: string | null } {
     const target = this.selector.current();
     if (!target.inRange) {
-      const offset = this.selector.walkOffsetFor(target);
-      return offset
-        ? { ok: false, sfx: 'click', toast: { message: '正在走过去…', kind: 'info' as ToastKind } }
-        : { ok: false, toast: { message: '太远了', kind: 'warn' as ToastKind } };
+      return { verb: 'idle', target, enabled: false, reason: '先走近一点' };
     }
     const verb = chooseVerb(this.verbContext(target));
     if (verb === 'idle') {
-      return { ok: false, toast: { message: '这里暂时没什么可做', kind: 'info' as ToastKind } };
+      return { verb, target, enabled: false, reason: '这里暂时没什么可做' };
+    }
+    return { verb, target, enabled: true, reason: null };
+  }
+
+  primaryAction(): WorkOutcome {
+    const { verb, target, enabled, reason } = this.decideAction();
+    if (!enabled) {
+      return { ok: false, toast: reason ? { message: reason, kind: 'info' as ToastKind } : undefined };
     }
     return this.applyVerb(verb, target);
   }
@@ -422,7 +453,7 @@ export class GameCore implements GameCoreAPI {
       case 'till': {
         const ok = ctx.farming.till(ctx, tx, ty);
         return ok
-          ? { ok: true, sfx: 'till', animate: true, popup: { text: '开荒', ...here } }
+          ? { ok: true, sfx: 'till', animate: true, popup: { text: '翻土', ...here } }
           : { ok: false, sfx: 'error', toast: { message: '这块地开不了', kind: 'warn' as ToastKind } };
       }
       case 'plant': {
@@ -431,7 +462,7 @@ export class GameCore implements GameCoreAPI {
         const planted = ctx.farming.plant(ctx, tx, ty, seed.cropId);
         return planted
           ? { ok: true, sfx: 'plant', animate: true, popup: { text: `种下${CROPS[seed.cropId]?.name ?? seed.cropId}`, ...here } }
-          : { ok: false, sfx: 'error', toast: { message: '先开荒才能播种', kind: 'warn' as ToastKind } };
+          : { ok: false, sfx: 'error', toast: { message: '先翻土才能播种', kind: 'warn' as ToastKind } };
       }
       case 'water': {
         if (this.state.waterCan < 0.05) {
@@ -1007,6 +1038,7 @@ export class GameCore implements GameCoreAPI {
       recipes: RECIPES,
       technologies: TECHNOLOGIES,
       contextHint: () => this.contextHint(),
+      action: () => this.actionView(),
       target: () => {
         if (!this.started) return null;
         const t = this.selector.current();
@@ -1028,6 +1060,17 @@ export class GameCore implements GameCoreAPI {
     return this.projector;
   }
 
+  /** 主动作键该显示什么、能不能按 —— 与 decideAction 同源 */
+  private actionView(): HUDStateSnapshot['action'] {
+    if (!this.started) return { verb: '动作', enabled: false, reason: null, kind: 'idle' };
+    if (this.buildMode) {
+      const def = BUILDINGS[this.buildMode];
+      return { verb: `放置${def?.name ?? ''}`.trim(), enabled: true, reason: null, kind: 'build' };
+    }
+    const { verb, enabled, reason } = this.decideAction();
+    return { verb: VERB_LABEL[verb], enabled, reason, kind: enabled ? 'work' : 'idle' };
+  }
+
   /** 移动端最需要的一句话提示：这块地能干什么 */
   private contextHint(): string | null {
     if (!this.started) return null;
@@ -1040,7 +1083,7 @@ export class GameCore implements GameCoreAPI {
         return '水域 · 换鱼竿可钓鱼';
       }
       if (tile.terrainType === TerrainType.Wetland) return '湿地 · 可采芦苇';
-      return tile.terrainType === TerrainType.Farmland ? '已开荒 · 可播种' : '空地 · 锄头可开荒';
+      return tile.terrainType === TerrainType.Farmland ? '已翻土 · 可播种' : '空地 · 锄头可翻土';
     }
     const verb = chooseVerb(this.verbContext(target));
     return target.inRange ? VERB_LABEL[verb] : `${VERB_LABEL[verb]} · 需要走近`;
@@ -1126,6 +1169,7 @@ export class GameCore implements GameCoreAPI {
       orders: state?.activeOrders ?? [],
       contextHint: null,
       target: null,
+      action: { verb: '动作', enabled: false, reason: null, kind: 'idle' },
       buildMode: null,
       paused: false,
       lastSavedAt: 0

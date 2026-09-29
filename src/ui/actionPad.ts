@@ -31,6 +31,8 @@ export interface ActionPadState {
   fishing: FishingContext;
   /** 玩家脚下的建筑名（出现 ⓘ 详情键，§23 升级 / 拆除 / 畜群入口） */
   buildingNearby: string | null;
+  /** 核心给出的"按下会执行什么"。文案与可用性一律以它为准，不再由工具反推 */
+  action?: { verb: string; enabled: boolean; reason: string | null; kind: 'work' | 'build' | 'idle' } | null;
 }
 
 export interface ActionPadDeps {
@@ -182,8 +184,10 @@ export function createActionPad(pad: HTMLElement, deps: ActionPadDeps): ActionPa
     cancelBtn.classList.toggle('hide', !building);
     infoBtn.classList.toggle('hide', building || state.buildingNearby === null);
     if (state.buildingNearby !== null) infoBtn.setAttribute('aria-label', `查看 ${state.buildingNearby}`);
-    main.setAttribute('aria-disabled', state.blocked ? 'true' : 'false');
-    main.style.opacity = state.blocked ? '0.55' : '';
+    // 面板打开时禁用；核心说"走近一点/没什么可做"时也禁用（并给出原因）
+    const blocked = state.blocked || (state.action ? !state.action.enabled : false);
+    main.setAttribute('aria-disabled', blocked ? 'true' : 'false');
+    main.style.opacity = blocked ? '0.55' : '';
 
     if (building) {
       setText(label, '放置');
@@ -196,11 +200,14 @@ export function createActionPad(pad: HTMLElement, deps: ActionPadDeps): ActionPa
       chip.classList.remove('hide');
       lastHint = text;
     } else {
-      const verb = fishing.active ? '钓鱼' : (TOOL_VERB[state.selectedTool] ?? '动作');
+      // 文案来自核心：它知道目标格上到底是什么（树/作物/畜舍/水），
+      // 用工具反推会出现"显示翻土、实际砍树"的分叉
+      const verb = state.action?.verb ?? (fishing.active ? '钓鱼' : (TOOL_VERB[state.selectedTool] ?? '动作'));
+      const isFish = verb === '钓鱼';
       setText(label, verb);
-      if (lastGlyphKey !== (fishing.active ? 'fish' : state.selectedTool)) {
-        lastGlyphKey = fishing.active ? 'fish' : state.selectedTool;
-        glyphHost.replaceChildren(icon(fishing.active ? 'fish' : state.selectedTool, 26));
+      if (lastGlyphKey !== (isFish ? 'fish' : state.selectedTool)) {
+        lastGlyphKey = isFish ? 'fish' : state.selectedTool;
+        glyphHost.replaceChildren(icon(isFish ? 'fish' : state.selectedTool, 26));
       }
       // 钓鱼语境优先占提示位：移动端需要知道"这一竿下在哪、能不能下"
       const text = fishing.active

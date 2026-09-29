@@ -279,7 +279,8 @@ export function createHUD(): HUD {
       buildLabel,
       blocked: panels?.current() != null,
       fishing: fishingContext(state),
-      buildingNearby: slow.building
+      buildingNearby: slow.building,
+      action: state.action
     });
     panels?.refresh(state);
 

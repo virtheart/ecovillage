@@ -30,6 +30,8 @@ export interface ProjectorDeps {
   contextHint: () => string | null;
   /** 当前目标地块：UI 需要坐标才能直接调用 fishAt / 建造确认 */
   target: () => HUDStateSnapshot['target'];
+  /** 主动作键按下会执行什么，由核心决定，UI 只显示 */
+  action: () => HUDStateSnapshot['action'];
   paused: () => boolean;
   buildMode: () => string | null;
   lastSavedAt: () => number;
@@ -79,6 +81,7 @@ export class SnapshotProjector {
       orders: state.activeOrders,
       contextHint: this.deps.contextHint(),
       target: this.deps.target(),
+      action: this.deps.action(),
       buildMode: this.deps.buildMode(),
       paused: this.deps.paused(),
       lastSavedAt: this.deps.lastSavedAt()

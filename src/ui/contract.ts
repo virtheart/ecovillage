@@ -150,6 +150,18 @@ export interface HUDStateSnapshot {
     /** 目标上挂着的实体类型 */
     occupancy: 'plant' | 'building' | 'resource' | null;
   } | null;
+  /**
+   * 按下主动作键真正会执行什么。必须由核心给出：
+   * 按钮文案若由 UI 自己按"当前工具"推导，就会和"目标+工具"共同决定的真实动作分叉
+   * （玩家看到"翻土"、按下去却在砍树，表现为"点了没反应"）。
+   */
+  action: {
+    verb: string;
+    enabled: boolean;
+    /** enabled=false 时给玩家的原因 */
+    reason: string | null;
+    kind: 'work' | 'build' | 'idle';
+  };
   /** 玩家当前所站 tile 的上下文提示，例如 "橡树 · 需要斧头" */
   contextHint: string | null;
   buildMode: string | null;

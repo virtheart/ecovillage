@@ -142,7 +142,7 @@ export const VERB_LABEL: Record<Verb, string> = {
   gather: '采集',
   chop: '砍伐',
   mine: '开采',
-  till: '开荒',
+  till: '翻土',
   plant: '播种',
   water: '浇水',
   fertilize: '施肥',
