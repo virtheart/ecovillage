@@ -1,4 +1,4 @@
-import { PLAYER_MAX_STAMINA, SAVE_SLOT_AUTO, TILE_SIZE } from '../constants';
+import { PLAYER_MAX_STAMINA, SAVE_SLOT_AUTO, TEMPERATURE_BY_SEASON, TILE_SIZE } from '../constants';
 import {
   GameEvent,
   TerrainType,
@@ -245,6 +245,11 @@ export class GameCore implements GameCoreAPI {
     this.time.onHour((hour) => {
       const clock = this.state.clock;
       this.weather.tickHour(hour, clock.season, clock.day, clock.temperature);
+      // WeatherSystem 自己算出了天气/降水/温度，但它们是私有字段；
+      // 不回写 clock 的话 HUD 永远显示晴天、作物也感知不到冬夏温差。
+      clock.weather = this.weather.current();
+      clock.weatherRemaining = this.weather.remainingMinutes();
+      clock.temperature = this.weather.effectiveTemperature(TEMPERATURE_BY_SEASON[clock.season]);
       this.weather.applyPrecipitation();
       this.scheduler.runHourly(this.ctx);
     });
