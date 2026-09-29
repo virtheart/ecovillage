@@ -6,6 +6,7 @@ import {
   type BuildingDefinition,
   type BuildingInstance,
   type ClockState,
+  type HappinessBreakdown,
   type OrderDefinition,
   type ResourceNode,
   type SaveSnapshot
@@ -35,7 +36,7 @@ import {
 } from '../entities/Building';
 import { isHousingBuilding } from '../types';
 import { AutoSave, hasAnySave, loadGame, saveGame } from '../systems/SaveSystem';
-import { SnapshotProjector } from '../engine/SnapshotProjector';
+import { SnapshotProjector, projectHappiness } from '../engine/SnapshotProjector';
 import { TargetSelector, type WorkTarget } from '../engine/TargetSelector';
 import { chooseVerb, pickFertilizer, pickSeedFor, VERB_LABEL, type Verb } from './PlayerVerbs';
 import * as Inv from '../managers/InventoryManager';
@@ -56,13 +57,22 @@ import type {
   BuildingInfoView,
   HUDStateSnapshot,
   ShopItemOption,
-  ToastKind
+  ToastKind,
+  VillagerView
 } from '../../ui/contract';
+import { NPC_SCHEDULE, currentScheduleIndex } from '../entities/NPC';
 import type { WorkOutcome } from '../GameCoreAPI';
 
 const SEED_KEY = 'ecovillage.worldSeed';
 /** 设施面板的"就近建筑"判定半径（tile）：超出就不该把远处的建筑当成当前目标 */
 const NEARBY_BUILDING_TILES = 4;
+
+/** §25 日程时段说人话 */
+const ACTIVITY_LABEL: Record<string, string> = {
+  home: '在家',
+  work: '上工',
+  social: '串门'
+};
 /**
  * 工具物品 → 可用工具。player.tools 若只靠开局写死，玩家造出/买下鱼竿也永远用不了它，
  * §16 钓鱼就成了死内容；这里按背包自动解锁。
@@ -908,6 +918,28 @@ export class GameCore implements GameCoreAPI {
       .map((b) => this.buildingInfo(b));
   }
 
+  /** 村民名册（§25）：姓名/职业/住所/工作地/此刻在做什么，全部取真实状态 */
+  villagers(): VillagerView[] {
+    if (!this.started) return [];
+    const hour = this.state.clock.hour;
+    const slot = NPC_SCHEDULE[currentScheduleIndex(hour)] ?? undefined;
+    const placeName = (id: string | null): string | null => {
+      if (!id) return null;
+      const b = this.state.buildings.get(id);
+      return b ? BUILDINGS[b.defId]?.name ?? b.defId : null;
+    };
+    return [...this.state.npcs.values()].map((n) => ({
+      id: n.id,
+      name: n.name,
+      job: n.job,
+      activity: `${String(hour).padStart(2, '0')}:00 ${ACTIVITY_LABEL[slot?.kind ?? 'home'] ?? '歇息'}`,
+      homeName: placeName(n.homeBuildingId),
+      workName: placeName(n.workBuildingId),
+      happiness: Math.round(n.happiness),
+      onShift: slot?.kind === 'work' && Boolean(n.workBuildingId && this.state.buildings.has(n.workBuildingId))
+    }));
+  }
+
   /** 把成品从任意储物/生产建筑取回背包（远程操作，移动端不必每次都跑一趟） */
   collectOutput(buildingId: string): WorkOutcome {
     const moved = this.drainStorageById(buildingId);
@@ -945,6 +977,7 @@ export class GameCore implements GameCoreAPI {
       energyUse: def?.energyConsumption ?? 0,
       waterUse: def?.waterConsumption ?? 0,
       workers: def?.workersRequired ?? 0,
+      powerSourceLabel: this.powerSourceLabelFor(building),
       animals,
       stock: building.inventory.map((s) => ({
         itemId: s.itemId,
@@ -961,6 +994,14 @@ export class GameCore implements GameCoreAPI {
       cleanliness: slots.length > 0 ? Math.round(clamp01(1 - filth) * 100) : null,
       feedOptions: this.feedOptionsFor(def)
     };
+  }
+
+  /** 这栋建筑的电是谁给的（§22 电网）；poweredBy 由 EnergySystem 在并网时写入 */
+  private powerSourceLabelFor(building: BuildingInstance): string | null {
+    const sourceId = building.poweredBy[0];
+    if (!sourceId) return null;
+    const source = this.state.buildings.get(sourceId);
+    return source ? BUILDINGS[source.defId]?.name ?? source.defId : null;
   }
 
   /** 饲料候选：背包里带 feedValue 的物品（§14 谷物→鸡→蛋的循环入口） */
@@ -1185,6 +1226,22 @@ export class GameCore implements GameCoreAPI {
     };
   }
 
+  /** 还没建立村庄时的中性十维（§27），别拿 0 去吓人 */
+  private blankHappiness(): HappinessBreakdown {
+    return {
+      food: 0.5,
+      housing: 0.5,
+      health: 0.5,
+      safety: 0.5,
+      nature: 0.5,
+      social: 0.5,
+      entertainment: 0.5,
+      income: 0.5,
+      environment: 0.5,
+      workload: 0.5
+    };
+  }
+
   private blankTarget(): WorkTarget {
     return { tx: 0, ty: 0, occupancy: null, facingTile: { tx: 0, ty: 0 }, inRange: false };
   }
@@ -1194,8 +1251,16 @@ export class GameCore implements GameCoreAPI {
     return {
       clock: state?.clock ?? this.blankClock(),
       gold: state?.player.gold ?? 0,
-      energy: state?.village.energy ?? { produced: 0, consumed: 0, stored: 0 },
-      water: { clean: 0, waste: 0, reservoir: 0, can: 0 },
+      energy: state?.village.energy ?? {
+        produced: 0,
+        consumed: 0,
+        stored: 0,
+        capacity: 0,
+        renewableShare: 0,
+        sources: [],
+        brownout: []
+      },
+      water: { clean: 0, waste: 0, reservoir: 0, can: 0, demand: 0, treatCapacity: 0 },
       eco: state?.eco ?? {
         metrics: {
           airQuality: 0,
@@ -1217,7 +1282,7 @@ export class GameCore implements GameCoreAPI {
         forestTiles: 0
       },
       population: state?.population() ?? 0,
-      happiness: 50,
+      happiness: projectHappiness(this.blankHappiness()),
       stamina: state?.player.stamina ?? PLAYER_MAX_STAMINA,
       maxStamina: state?.player.maxStamina ?? PLAYER_MAX_STAMINA,
       hunger: state?.player.hunger ?? 0,

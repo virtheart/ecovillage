@@ -549,8 +549,16 @@ export function freshGameState(seed: number): GameState {
     supply: {},
     demand: {},
     prices: {},
-    energy: { produced: 0, consumed: 0, stored: 0 },
-    water: { clean: 0.65, waste: 0.05, reservoir: 0.5 }
+    energy: {
+      produced: 0,
+      consumed: 0,
+      stored: 0,
+      capacity: 0,
+      renewableShare: 0,
+      sources: [],
+      brownout: []
+    },
+    water: { clean: 0.65, waste: 0.05, reservoir: 0.5, demand: 0, treatCapacity: 0 }
   };
   const baseMetrics: EcoReport['metrics'] = {
     airQuality: 0.75,

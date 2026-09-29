@@ -4,6 +4,7 @@ import type {
   HUDStateSnapshot,
   HUDHost,
   ShopItemOption,
+  VillagerView,
   ToastKind
 } from '../ui/contract';
 import type { WorkTarget } from './engine/TargetSelector';
@@ -105,6 +106,8 @@ export interface GameCoreAPI {
   shopOptions(): ShopItemOption[];
   nearbyBuildingInfo(): BuildingInfoView | null;
   listLivestockBuildings(): BuildingInfoView[];
+  /** 村民名册（§25 职业/住所/工作地/日程） */
+  villagers(): VillagerView[];
   /** 移动端等待生长：推进 days 个游戏日并汇总发生了什么 */
   fastForward(days: number): WorkOutcome;
   snapshot(): HUDStateSnapshot;

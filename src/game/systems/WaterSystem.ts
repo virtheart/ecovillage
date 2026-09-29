@@ -17,7 +17,7 @@ export class WaterSystem {
   state: WaterView;
 
   constructor(capacity = 200, startReservoir = 40) {
-    this.state = { clean: 60, waste: 0, reservoir: startReservoir, capacity };
+    this.state = { clean: 60, waste: 0, reservoir: startReservoir, capacity, demand: 0, treatCapacity: 0 };
   }
 
   addReservoir(amount: number): void {

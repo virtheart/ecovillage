@@ -367,6 +367,18 @@ export interface BuildingDefinition {
   residentCapacity?: number;
   /** 仓库容量（槽位数） */
   storageCapacity?: number;
+  /**
+   * 储能容量（§22 电池组）。EnergySystem 原本按"仓库栋数"折算抽象蓄能，
+   * 读这个字段后才有真正的储能建筑；缺省视为 0。
+   */
+  energyStorage?: number;
+  /**
+   * 供电半径（tile，§22 电网）。发电源只给半径内的建筑供电，
+   * 缺省走 EnergySystem 的默认半径；智能电网科技会放大它。
+   */
+  gridRadius?: number;
+  /** 每天可处理的污水量（§19 污水处理），是 WaterSystem.treat() 的额度来源 */
+  treatsWastePerDay?: number;
   production?: ProductionDefinition;
   /** 每天对生态的正/负贡献 */
   ecoDelta?: number;
@@ -631,8 +643,28 @@ export interface VillageState {
   supply: Record<string, number>;
   demand: Record<string, number>;
   prices: Record<string, number>;
-  energy: { produced: number; consumed: number; stored: number };
-  water: { clean: number; waste: number; reservoir: number };
+  energy: {
+    produced: number;
+    consumed: number;
+    stored: number;
+    /** 储能上限：来自 def.energyStorage 的电池组（不再按仓库栋数折算） */
+    capacity: number;
+    /** 可再生出力占当前产出的比例 0..1（§33） */
+    renewableShare: number;
+    /** 在网电源实况；starving=燃料断供 */
+    sources: { name: string; rate: number; renewable: boolean; starving: boolean }[];
+    /** 断电中的建筑名（未并网或被限电，§22） */
+    brownout: string[];
+  };
+  water: {
+    clean: number;
+    waste: number;
+    reservoir: number;
+    /** 全部建筑每天计划抽走的水量（§22 建筑耗水真的被扣） */
+    demand: number;
+    /** 污水处理厂每天可净化量（§19） */
+    treatCapacity: number;
+  };
 }
 
 export interface OrderDefinition {

@@ -138,6 +138,7 @@ export class MainScene extends Phaser.Scene {
       listShopOptions: () => this.core.shopOptions(),
       nearbyBuildingInfo: () => this.core.nearbyBuildingInfo(),
       listLivestockBuildings: () => this.core.listLivestockBuildings(),
+      listVillagers: () => this.core.villagers(),
       fastForward: (days) => this.report(this.core.fastForward(days))
     };
 

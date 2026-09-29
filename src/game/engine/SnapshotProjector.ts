@@ -1,6 +1,8 @@
 import type {
   BuildOption,
   CraftOption,
+  EnergyView,
+  HappinessView,
   HUDStateSnapshot,
   TechOption
 } from '../../ui/contract';
@@ -8,6 +10,7 @@ import type {
   BuildingDefinition,
   ClockState,
   EcoReport,
+  HappinessBreakdown,
   ItemDefinition,
   RecipeDefinition,
   TechnologyDefinition
@@ -21,7 +24,7 @@ export interface ProjectorDeps {
   eco: () => EcoReport;
   /** 水壶余量 0..1，由玩法侧给出 */
   wateringCan: () => number;
-  energy: () => { produced: number; consumed: number; stored: number };
+  energy: () => EnergyView;
   items: Record<string, ItemDefinition>;
   buildings: Record<string, BuildingDefinition>;
   recipes: Record<string, RecipeDefinition>;
@@ -39,6 +42,42 @@ export interface ProjectorDeps {
 
 function itemName(items: Record<string, ItemDefinition>, id: string): string {
   return items[id]?.name ?? id;
+}
+
+/**
+ * §27 十维幸福度的中文名与"低了该怎么办"。
+ * 这些数字一直在算（NPC.computeHappiness），但只以一个平均分露出，
+ * 玩家看不出是被房子拖的还是被伙食拖的，等于没有反馈。
+ */
+const HAPPINESS_DIMENSIONS: { key: keyof HappinessBreakdown; label: string; hint: string }[] = [
+  { key: 'food', label: '吃饭', hint: '粮仓存粮与每日产出要够所有人吃' },
+  { key: 'housing', label: '住房', hint: '再盖一间住宅，床位要跟得上人口' },
+  { key: 'health', label: '健康', hint: '净水、污水处理与医疗站' },
+  { key: 'safety', label: '安全', hint: '防灾设施：蓄水池、防洪堤、防火带' },
+  { key: 'nature', label: '亲近自然', hint: '森林保护区、花田与生态公园' },
+  { key: 'social', label: '社交', hint: '集市与公园给出聚会的去处' },
+  { key: 'entertainment', label: '休闲', hint: '生态公园与集市是村民的活动场所' },
+  { key: 'income', label: '收入', hint: '订单与加工厂让村庄挣得到钱' },
+  { key: 'environment', label: '环境', hint: '污染与垃圾会直接把这项压下去' },
+  { key: 'workload', label: '劳作强度', hint: '自动化（灌溉/喂食/传送带）替人减负' }
+];
+
+export function projectHappiness(breakdown: HappinessBreakdown): HappinessView {
+  const dimensions = HAPPINESS_DIMENSIONS.map((d) => ({
+    key: d.key,
+    label: d.label,
+    value: breakdown[d.key],
+    hint: d.hint
+  }));
+  const weakest = dimensions.reduce<{ label: string; value: number } | null>(
+    (worst, d) => (worst === null || d.value < worst.value ? { label: d.label, value: d.value } : worst),
+    null
+  );
+  return {
+    overall: Math.round((dimensions.reduce((sum, d) => sum + d.value, 0) / dimensions.length) * 100),
+    weakest: weakest ? { label: weakest.label, value: Math.round(weakest.value * 100) } : null,
+    dimensions
+  };
 }
 
 /**
@@ -65,9 +104,7 @@ export class SnapshotProjector {
       water: { ...state.village.water, can: this.deps.wateringCan() },
       eco: eco(),
       population: state.population(),
-      happiness: Math.round(
-        (Object.values(state.village.happiness).reduce((sum, v) => sum + v, 0) / 10) * 100
-      ),
+      happiness: projectHappiness(state.village.happiness),
       stamina: Math.round(p.stamina),
       maxStamina: Math.round(p.maxStamina),
       hunger: Math.round(p.hunger),

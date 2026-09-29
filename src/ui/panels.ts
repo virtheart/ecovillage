@@ -628,8 +628,8 @@ const villagePanel: PanelDef = {
     return (state) => {
       latest = state;
       setText(meta, `人口 ${state.population} · ${state.eco.buildings} 座建筑`);
-      setText(happyValue, `${Math.round(state.happiness)}/100`);
-      setMeter(happyMeter, state.happiness / 100, toneForRatio(state.happiness / 100));
+      setText(happyValue, `${state.happiness.overall}/100`);
+      setMeter(happyMeter, state.happiness.overall / 100, toneForRatio(state.happiness.overall / 100));
 
       kvGrid<StatKey>(stats, STAT_KEYS, (key) => VILLAGE_LABEL[key] ?? key, (key) => villageValue(key, latest));
       kvGrid<LoopKey>(loop, LOOP_KEYS, (key) => VILLAGE_LABEL[key] ?? key, (key) => loopValue(key, latest));

@@ -19,6 +19,14 @@ export interface EnergyView {
   produced: number;
   consumed: number;
   stored: number;
+  /** 储能上限（来自电池组等 def.energyStorage，不再按仓库栋数折算） */
+  capacity: number;
+  /** 可再生出力占总出力的比例 0..1（§33 可再生能源比例） */
+  renewableShare: number;
+  /** 当前正在发电的源（含停机的，rate=0 要说得出口） */
+  sources: { name: string; rate: number; renewable: boolean; starving: boolean }[];
+  /** 因半径内无电源或负荷超限而断电的建筑名（§22 限电） */
+  brownout: string[];
 }
 
 export interface WaterView {
@@ -27,6 +35,35 @@ export interface WaterView {
   reservoir: number;
   /** 玩家水壶余量 0..1 */
   can: number;
+  /** 全部建筑每天计划抽走的水量（§22 waterConsumption 真的被扣了才有意义） */
+  demand: number;
+  /** 污水处理厂每天可净化的量，0 表示还没建 */
+  treatCapacity: number;
+}
+
+/** §27 幸福度十维：算出来就必须看得见 */
+export interface HappinessView {
+  /** 综合值 0..100 */
+  overall: number;
+  /** 最弱的一维，供顶栏一句话提示 */
+  weakest: { label: string; value: number } | null;
+  dimensions: { key: string; label: string; /** 0..1 */ value: number; hint: string }[];
+}
+
+/** 一位村民（§25 姓名/职业/住所/工作地/日程都必须真实） */
+export interface VillagerView {
+  id: string;
+  name: string;
+  /** 职业名（§25 农民/牧匠/商人…） */
+  job: string;
+  /** 当前日程时段在做什么，例如 "08:00 前往农场" */
+  activity: string;
+  homeName: string | null;
+  workName: string | null;
+  /** 个人幸福度 0..100，不等于全村均值 */
+  happiness: number;
+  /** 是否已到岗在工作（工人真的在替这栋建筑干活） */
+  onShift: boolean;
 }
 
 export interface BuildOption {
@@ -97,6 +134,8 @@ export interface BuildingInfoView {
   energyUse: number;
   waterUse: number;
   workers: number;
+  /** 由哪一座电源供电（§22 电网）；未并网时为 null，powered=true 也不该显示供电方 */
+  powerSourceLabel: string | null;
   animals: OwnedAnimalView[];
   stock: { itemId: string; label: string; count: number }[];
   upgradeCost: { label: string; have: number; need: number }[];
@@ -126,8 +165,8 @@ export interface HUDStateSnapshot {
   water: WaterView;
   eco: EcoReport;
   population: number;
-  /** 0..100 综合幸福度 */
-  happiness: number;
+  /** §27 幸福度：综合值 + 十维明细（原来只有一个数字，玩家看不到是哪里拖下来的） */
+  happiness: HappinessView;
   stamina: number;
   maxStamina: number;
   hunger: number;
@@ -218,6 +257,8 @@ export interface HUDHost {
   nearbyBuildingInfo(): BuildingInfoView | null;
   /** 全部畜舍（畜牧面板要能远程查看/喂食，不能只靠走到跟前） */
   listLivestockBuildings(): BuildingInfoView[];
+  /** 村民名册（§25 职业/住所/工作地/日程）：面板打开时按需取，不进每帧快照 */
+  listVillagers(): VillagerView[];
 }
 
 export type ToastKind = 'info' | 'good' | 'warn' | 'bad';

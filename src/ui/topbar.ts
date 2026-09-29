@@ -167,8 +167,8 @@ export function createTopbar(timeCluster: HTMLElement, statsCluster: HTMLElement
     }
 
     setText(people.value, num(state.population));
-    setText(happy.value, num(state.happiness));
-    setAttr(happy.wrap, 'data-state', state.happiness < 40 ? 'deficit' : 'ok');
+    setText(happy.value, num(state.happiness.overall));
+    setAttr(happy.wrap, 'data-state', state.happiness.overall < 40 ? 'deficit' : 'ok');
   };
 
   const destroy = (): void => {

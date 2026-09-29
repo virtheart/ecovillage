@@ -32,7 +32,7 @@ export const TECHNOLOGIES: Record<string, TechnologyDefinition> = {
   },
   water_management: {
     id: 'water_management', name: '用水管理', branch: 'agriculture', tier: 2, cost: 14, requires: ['soil_management'],
-    unlocksBuildings: ['reservoir'], unlocksItems: ['bucket'],
+    unlocksBuildings: ['reservoir', 'sewage_plant'], unlocksItems: ['bucket'],
     description: '雨水收集→蓄水→灌溉的第一环，也是抗旱防洪的基础设施。'
   },
   greenhouse_farming: {
@@ -144,8 +144,13 @@ export const TECHNOLOGIES: Record<string, TechnologyDefinition> = {
   },
   steam_power: {
     id: 'steam_power', name: '蒸汽动力', branch: 'energy', tier: 3, cost: 30, requires: ['water_power', 'basic_metalwork'],
-    unlocksBuildings: [], unlocksItems: ['generator'],
+    unlocksBuildings: ['generator'], unlocksItems: ['generator'],
     description: '煤炭与柴油发电机带来稳定电力，也带来污染与碳排放。'
+  },
+  bio_energy: {
+    id: 'bio_energy', name: '生物质能', branch: 'energy', tier: 3, cost: 28, requires: ['firewood_fuel', 'soil_management'],
+    unlocksBuildings: ['biomass_plant'], unlocksItems: [],
+    description: '把秸秆、薪柴与木屑变成电（§20 循环的末端），燃料来自畜牧垫料与林业余料。'
   },
   solar_energy: {
     id: 'solar_energy', name: '太阳能', branch: 'energy', tier: 3, cost: 34, requires: ['steam_power', 'glass_making'],
@@ -159,7 +164,7 @@ export const TECHNOLOGIES: Record<string, TechnologyDefinition> = {
   },
   battery_storage: {
     id: 'battery_storage', name: '储能电池', branch: 'energy', tier: 4, cost: 48, requires: ['solar_energy', 'electronics'],
-    unlocksBuildings: [], unlocksItems: ['battery'],
+    unlocksBuildings: ['battery_bank'], unlocksItems: ['battery'],
     description: '把白天多余电力存到夜间与冬季，削峰填谷。'
   },
   smart_grid: {

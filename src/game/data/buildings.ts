@@ -167,6 +167,15 @@ export const BUILDINGS: Record<string, BuildingDefinition> = {
     unlockTechnology: 'electronics', interactive: true,
     description: '把科技点转化为科技树节点，并为周边农田提供分析加成（§30 §35）。电路板只在此装配。'
   },
+  lab: {
+    id: 'lab', name: '实验室', category: 'tech', width: 2, height: 2,
+    // ResearchSystem.daily 一直在遍历 buildingsOf('lab') 发科技点，但建筑表里没有 lab，
+    // 那条循环从未执行过 —— 补上定义，自动化/AI 分支才有第三条科技点来源。
+    cost: [{ itemId: 'plank', count: 10 }, { itemId: 'glass', count: 8 }, { itemId: 'iron', count: 5 }, { itemId: 'circuit', count: 1 }],
+    goldCost: 420, energyConsumption: 5, waterConsumption: 1, workersRequired: 1,
+    unlockTechnology: 'robotics', interactive: true,
+    description: '研究站的进阶：为机械与 AI 分支提供算力，断电即停摆（§30 §35）。'
+  },
 
   // ---------------------------------------------------------------- 公共设施
   well: {
@@ -195,6 +204,22 @@ export const BUILDINGS: Record<string, BuildingDefinition> = {
     goldCost: 60, energyConsumption: 0, waterConsumption: 0, workersRequired: 1,
     unlockTechnology: 'marketplace', interactive: true,
     description: '出售农产品与接订单的场所，价格随全村供需每日浮动（§28 §29）。'
+  },
+  school: {
+    id: 'school', name: '村学', category: 'public', width: 2, height: 2,
+    // 同 lab：ResearchSystem.daily 里 buildingsOf('school') 的循环此前没有对应建筑
+    cost: [{ itemId: 'plank', count: 12 }, { itemId: 'stone', count: 10 }, { itemId: 'thatch', count: 6 }],
+    goldCost: 180, energyConsumption: 2, waterConsumption: 0, workersRequired: 1,
+    interactive: true,
+    ecoDelta: 0.3,
+    description: '孩子有学上，科技点稳步进账（§35），居民的社交与就业预期也落在这里（§25 §27）。'
+  },
+  sewage_plant: {
+    id: 'sewage_plant', name: '污水处理厂', category: 'public', width: 2, height: 2,
+    cost: [{ itemId: 'stone', count: 20 }, { itemId: 'iron', count: 4 }, { itemId: 'plank', count: 8 }],
+    goldCost: 240, energyConsumption: 3, waterConsumption: 0, workersRequired: 1,
+    treatsWastePerDay: 12, unlockTechnology: 'water_management', ecoDelta: 1.2, interactive: true,
+    description: '污水→净化→回用灌溉（§19 高级阶段）；10% 会变成污泥损耗，净化量受蓄水池余量限制。'
   },
   park: {
     id: 'park', name: '生态公园', category: 'public', width: 2, height: 2,
@@ -250,6 +275,31 @@ export const BUILDINGS: Record<string, BuildingDefinition> = {
     goldCost: 200, energyConsumption: -8, waterConsumption: 0, workersRequired: 0,
     unlockTechnology: 'water_power', ecoDelta: 1.0,
     description: '需临河/临湖建造，旱季出力的下降会逼玩家修建蓄水池调节径流。'
+  },
+  generator: {
+    id: 'generator', name: '柴油发电机', category: 'energy', width: 2, height: 2,
+    // 机体是工作台线的成品（recipes.ts 的 generator 配方）。EnergySystem.sourceFor
+    // 一直在 switch 'generator' 这栋建筑，但建筑表里没有它，所以煤电这条线根本点不着。
+    cost: [{ itemId: 'generator', count: 1 }, { itemId: 'stone', count: 10 }, { itemId: 'iron', count: 4 }, { itemId: 'plank', count: 6 }],
+    goldCost: 260, energyConsumption: -12, waterConsumption: 0, workersRequired: 1,
+    gridRadius: 9, unlockTechnology: 'steam_power', interactive: true,
+    ecoDelta: -1.2,
+    description: '烧煤取电，不看天也不分昼夜（§21 中期能源）；稳定出力的代价是污染与碳排放（§33）。'
+  },
+  biomass_plant: {
+    id: 'biomass_plant', name: '生物质电厂', category: 'energy', width: 2, height: 2,
+    cost: [{ itemId: 'stone', count: 16 }, { itemId: 'plank', count: 10 }, { itemId: 'iron', count: 3 }],
+    goldCost: 210, energyConsumption: -6, waterConsumption: 1, workersRequired: 1,
+    gridRadius: 8, unlockTechnology: 'bio_energy', interactive: true,
+    ecoDelta: 0.4,
+    description: '秸秆、薪柴与木屑发电（§20 木材循环的末端出口）；燃料断供就停机，逼你把畜牧与林业接上。'
+  },
+  battery_bank: {
+    id: 'battery_bank', name: '储能电池组', category: 'energy', width: 1, height: 2,
+    cost: [{ itemId: 'battery', count: 2 }, { itemId: 'circuit', count: 1 }, { itemId: 'stone', count: 6 }, { itemId: 'plank', count: 4 }],
+    goldCost: 300, energyConsumption: 0, waterConsumption: 0, workersRequired: 0,
+    energyStorage: 60, unlockTechnology: 'battery_storage', interactive: true,
+    description: '把白天富余的电存到夜间与冬季再放（§22 削峰填谷），是太阳能/风力真正可用的前提。'
   },
 
   // ---------------------------------------------------------------- 物流
