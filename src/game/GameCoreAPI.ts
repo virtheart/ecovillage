@@ -1,0 +1,95 @@
+import type { HUDHost, HUDStateSnapshot, ToastKind } from '../ui/contract';
+import type { WorkTarget } from './engine/TargetSelector';
+import type { GameState } from './state/GameState';
+import type { World } from './world/World';
+import type { ClockState, Season, TimeOfDay, ToolType, WeatherType } from './types';
+
+import type {
+  BuildingDefinition,
+  CropDefinition,
+  ItemDefinition,
+  RecipeDefinition,
+  ResourceNodeDefinition,
+  TechnologyDefinition,
+  AnimalDefinition
+} from './types';
+import type { SfxName } from './managers/AudioManager';
+
+/** 一次玩家操作的结果，交给 MainScene 决定播什么音效/飘字/提示 */
+export interface WorkOutcome {
+  ok: boolean;
+  toast?: { message: string; kind: ToastKind };
+  popup?: { text: string; tx: number; ty: number };
+  sfx?: SfxName;
+  /** 让玩家视角做一次操作反馈动画 */
+  animate?: boolean;
+}
+
+/** 定义表在核心与视图之间单向下发，视图不 import data 模块 */
+export interface CoreDefs {
+  crops: Record<string, CropDefinition>;
+  animals: Record<string, AnimalDefinition>;
+  buildings: Record<string, BuildingDefinition>;
+  resources: Record<string, ResourceNodeDefinition>;
+  items: Record<string, ItemDefinition>;
+  recipes: Record<string, RecipeDefinition>;
+  technologies: Record<string, TechnologyDefinition>;
+}
+
+/** MainScene 每帧需要同步到视图与 HUD 的世界快照 */
+export interface CoreView {
+  world: World;
+  state: GameState;
+  clock: ClockState;
+  weather: WeatherType;
+  /** 0..1，驱动雨滴密度与压暗强度 */
+  weatherIntensity: number;
+  timeOfDay: TimeOfDay;
+  isNight: boolean;
+  season: Season;
+  target: WorkTarget;
+  buildMode: string | null;
+  paused: boolean;
+}
+
+/**
+ * 场景层与玩法逻辑之间的唯一边界。MainScene 只认这个接口，
+ * 玩法系统怎么组合（Farming/Animal/Building/…）都收敛在 GameCore 实现里，
+ * 因此系统重构不会波及渲染与输入代码。
+ */
+export interface GameCoreAPI {
+  readonly view: CoreView;
+  readonly defs: CoreDefs;
+  /** 有存档则读档，否则生成新世界；返回本次开局方式 */
+  boot(): Promise<'loaded' | 'new'>;
+  tick(deltaMs: number): void;
+  movePlayer(dirX: number, dirY: number, running: boolean, deltaMs: number): void;
+  /** 主动作：按当前目标地块与所选工具决定砍/挖/种/浇/收/捡/交谈 */
+  primaryAction(): WorkOutcome;
+  selectTool(tool: ToolType): void;
+  cycleTool(dir: 1 | -1): void;
+  setBuildMode(buildingId: string | null): WorkOutcome;
+  /** 建造合法性：与 place() 同一判定，供预览轮廓着色 */
+  canPlaceBuilding(defId: string, tx: number, ty: number): boolean;
+  tryBuildAt(tx: number, ty: number): WorkOutcome;
+  tapAt(tx: number, ty: number): void;
+  sell(itemId: string, count: number): WorkOutcome;
+  sellAll(): WorkOutcome;
+  craft(recipeId: string): WorkOutcome;
+  acceptOrder(orderId: string): WorkOutcome;
+  deliverOrder(orderId: string): WorkOutcome;
+  research(techId: string): WorkOutcome;
+  /** 移动端等待生长：推进 days 个游戏日并汇总发生了什么 */
+  fastForward(days: number): WorkOutcome;
+  snapshot(): HUDStateSnapshot;
+  buildOptions(): ReturnType<HUDHost['listBuildOptions']>;
+  craftOptions(): ReturnType<HUDHost['listCraftOptions']>;
+  techOptions(): ReturnType<HUDHost['listTechOptions']>;
+  save(): Promise<WorkOutcome>;
+  load(): Promise<WorkOutcome>;
+  newGame(): WorkOutcome;
+  setPaused(value: boolean): void;
+  /** 每日/季节事件的音效与提示由场景层播放，核心只报事件 */
+  onEvent(handler: (event: string, payload: unknown) => void): void;
+  dispose(): void;
+}

@@ -1,0 +1,26 @@
+{
+  "name": "eco-village",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "EcoVillage - 2D sustainable eco-village simulation game (Phaser 4 vertical slice)",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 6001",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 6001",
+    "typecheck": "tsc --noEmit",
+    "docker:dev": "docker compose -f docker-compose.dev.yml up --build",
+    "docker:build": "docker compose build",
+    "docker:prod": "docker compose up -d",
+    "assets:generate": "tsx scripts/generate-assets.ts"
+  },
+  "dependencies": {
+    "phaser": "4.2.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0",
+    "vite": "^7.1.0"
+  }
+}

@@ -1,0 +1,42 @@
+# 生产模式（加固版，AGENTS.md §53）
+#   docker compose -f docker-compose.prod.yml up -d --build
+# 与默认 docker-compose.yml 的区别：显式镜像名 + 只读根文件系统 +
+# nginx 需要写的路径挂 tmpfs，容器被攻破时可写面积极小。
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runtime
+    # 显式镜像名：便于 `docker compose build` 后单独 push / 回滚
+    image: ecovillage:1.0.0
+    container_name: ecovillage-prod
+    restart: unless-stopped
+    read_only: true
+    # nginx 运行期必须可写的目录全部落 tmpfs（容器停止即清空）
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
+      - /tmp
+    ports:
+      - '6001:6001'
+    environment:
+      NODE_ENV: production
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      # 监听 6001（>1024）无需 NET_BIND_SERVICE；保留 DNS 解析所需能力即可
+      - ALL
+    healthcheck:
+      test: ['CMD', 'wget', '--quiet', '--output-document=/dev/null', '--tries=1', 'http://127.0.0.1:6001/']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    stop_grace_period: 10s
+    networks:
+      - ecovillage
+
+networks:
+  ecovillage:
+    name: ecovillage

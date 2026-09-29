@@ -1,0 +1,212 @@
+/**
+ * 建筑表（AGENTS.md §23 建筑分类 / §24 道路 / §19 水循环 / §21-22 能源 / §26 人口 / §31 自动化）。
+ *
+ * 硬约束：buildingId 必须命中 art/TextureKeys.BUILDING_TEXTURE（25 栋），category 按 §23 归类。
+ * 成本约束：MVP 可建的 player_hut / compost_bin / well / animal_corral / chicken_coop 只消耗
+ * wood / stone / thatch / grass / stick 级材料（无需锯木厂即可采集获得）；
+ * solar_panel / research_station / wind_turbine 等才要求 iron / glass / circuit / machine_part。
+ * energyConsumption 为负值表示该建筑是发电设施（BuildingDefinition 缺 energyProduction 字段）。
+ * width/height 为 tile 数，范围 1x1 ~ 4x3。
+ */
+
+import type { BuildingDefinition } from '../types';
+
+export const BUILDINGS: Record<string, BuildingDefinition> = {
+  // ---------------------------------------------------------------- 住宅
+  player_hut: {
+    id: 'player_hut', name: '玩家小屋', category: 'residential', width: 2, height: 2,
+    cost: [{ itemId: 'wood', count: 12 }, { itemId: 'stone', count: 6 }, { itemId: 'thatch', count: 8 }],
+    energyConsumption: 0, waterConsumption: 0, workersRequired: 0,
+    residentCapacity: 2, interactive: true,
+    description: '村庄的第一座房子，提供休息与体力恢复，也是吸引首批村民的前提。'
+  },
+  house: {
+    id: 'house', name: '住宅', category: 'residential', width: 3, height: 2,
+    cost: [{ itemId: 'wood', count: 24 }, { itemId: 'stone', count: 14 }, { itemId: 'thatch', count: 10 }, { itemId: 'plank', count: 4 }, { itemId: 'beam', count: 2 }],
+    goldCost: 150, energyConsumption: 1, waterConsumption: 1, workersRequired: 0,
+    residentCapacity: 4, unlockTechnology: 'woodworking', interactive: true,
+    description: '木石结构的村民住宅，可入住 4 人，是人口增长的直接条件（§26）。'
+  },
+  stone_house: {
+    id: 'stone_house', name: '石屋', category: 'residential', width: 3, height: 3,
+    cost: [{ itemId: 'stone', count: 36 }, { itemId: 'plank', count: 12 }, { itemId: 'beam', count: 4 }, { itemId: 'iron', count: 3 }],
+    goldCost: 300, energyConsumption: 1, waterConsumption: 1, workersRequired: 0,
+    residentCapacity: 6, unlockTechnology: 'masonry', interactive: true,
+    description: '坚固的石砌住宅，容量大、冬季保温好，可显著提升幸福度中的住房与安全感维度。'
+  },
+
+  // ---------------------------------------------------------------- 农业
+  chicken_coop: {
+    id: 'chicken_coop', name: '鸡舍', category: 'farm', width: 2, height: 2,
+    cost: [{ itemId: 'wood', count: 10 }, { itemId: 'stone', count: 4 }, { itemId: 'thatch', count: 6 }],
+    energyConsumption: 0, waterConsumption: 0, workersRequired: 0,
+    animalCapacity: { animalId: 'chicken', max: 10 },
+    unlockTechnology: 'poultry_keeping', interactive: true,
+    description: 'MVP 核心畜舍：产蛋、积累鸡粪进入堆肥循环；解锁自动喂养后消耗电力。'
+  },
+  animal_corral: {
+    id: 'animal_corral', name: '畜栏', category: 'farm', width: 3, height: 3,
+    cost: [{ itemId: 'wood', count: 8 }, { itemId: 'stone', count: 6 }, { itemId: 'thatch', count: 8 }],
+    energyConsumption: 0, waterConsumption: 0, workersRequired: 0,
+    animalCapacity: { animalId: 'goat', max: 6 }, interactive: true,
+    description: '最廉价的家畜围栏，早期用来圈养山羊与家禽，空间不足会降低动物心情与健康。'
+  },
+  barn: {
+    id: 'barn', name: '谷仓牛棚', category: 'farm', width: 3, height: 2,
+    cost: [{ itemId: 'plank', count: 16 }, { itemId: 'board', count: 4 }, { itemId: 'stone', count: 10 }, { itemId: 'iron', count: 2 }],
+    goldCost: 120, energyConsumption: 1, waterConsumption: 1, workersRequired: 1,
+    animalCapacity: { animalId: 'cow', max: 8 }, storageCapacity: 12,
+    unlockTechnology: 'livestock_farming', interactive: true,
+    description: '大型家畜舍与饲料缓存点，牛产奶、产粪量最大，是堆肥工业的核心。'
+  },
+  greenhouse: {
+    id: 'greenhouse', name: '温室', category: 'farm', width: 3, height: 2,
+    cost: [{ itemId: 'plank', count: 12 }, { itemId: 'glass', count: 10 }, { itemId: 'iron', count: 4 }],
+    goldCost: 200, energyConsumption: 3, waterConsumption: 2, workersRequired: 1,
+    unlockTechnology: 'greenhouse_farming', ecoDelta: -0.2, interactive: true,
+    description: '抵消冬季低温（§8）实现全年种植，代价是持续的电力与灌溉用水。'
+  },
+  fish_pond: {
+    id: 'fish_pond', name: '鱼塘', category: 'farm', width: 4, height: 3,
+    cost: [{ itemId: 'stone', count: 12 }, { itemId: 'plank', count: 8 }, { itemId: 'thatch', count: 6 }],
+    goldCost: 120, energyConsumption: 1, waterConsumption: 1, workersRequired: 1,
+    animalCapacity: { animalId: 'fish', max: 20 },
+    unlockTechnology: 'aquaculture', interactive: true,
+    description: '人工养鱼场：鱼苗、饲料、增氧与水质检测决定产量，过度捕捞会崩溃（§16）。'
+  },
+
+  // ---------------------------------------------------------------- 生产
+  workbench: {
+    id: 'workbench', name: '工作台', category: 'production', width: 2, height: 1,
+    cost: [{ itemId: 'wood', count: 8 }, { itemId: 'stone', count: 6 }, { itemId: 'thatch', count: 4 }],
+    energyConsumption: 0, waterConsumption: 0, workersRequired: 0,
+    unlockTechnology: 'basic_tools', interactive: true,
+    description: '基础制作站，§37 的工具、木器与金属件配方在此加工。'
+  },
+  kitchen: {
+    id: 'kitchen', name: '厨房', category: 'production', width: 2, height: 2,
+    cost: [{ itemId: 'plank', count: 8 }, { itemId: 'stone', count: 8 }, { itemId: 'iron', count: 2 }],
+    goldCost: 80, energyConsumption: 1, waterConsumption: 1, workersRequired: 1,
+    production: { everyHours: 3, input: [{ itemId: 'wheat', count: 3 }], output: [{ itemId: 'flour', count: 2 }] },
+    unlockTechnology: 'food_processing', interactive: true,
+    description: '把原粮变成面粉/面包/奶酪，加工品售价更高且能消化过剩农产品。'
+  },
+  sawmill: {
+    id: 'sawmill', name: '木工厂', category: 'production', width: 3, height: 2,
+    cost: [{ itemId: 'plank', count: 10 }, { itemId: 'stone', count: 8 }, { itemId: 'wood', count: 10 }],
+    goldCost: 100, energyConsumption: 2, waterConsumption: 0, workersRequired: 1,
+    production: { everyHours: 3, input: [{ itemId: 'wood', count: 5 }], output: [{ itemId: 'plank', count: 4 }] },
+    unlockTechnology: 'woodworking', ecoDelta: -0.3, interactive: true,
+    description: '原木制板材；木屑进入堆肥或生物质燃料（§20 木材循环）。'
+  },
+  stamp_mill: {
+    id: 'stamp_mill', name: '碎石锻打坊', category: 'production', width: 2, height: 2,
+    cost: [{ itemId: 'stone', count: 14 }, { itemId: 'plank', count: 10 }, { itemId: 'iron', count: 4 }],
+    goldCost: 150, energyConsumption: 3, waterConsumption: 0, workersRequired: 1,
+    production: { everyHours: 6, input: [{ itemId: 'iron_ore', count: 3 }, { itemId: 'coal', count: 1 }], output: [{ itemId: 'iron', count: 2 }] },
+    unlockTechnology: 'basic_metalwork', ecoDelta: -1.2, interactive: true,
+    description: '矿石粉碎与锻铁，是自动化设备的原料来源，也是主要污染源（需生态补偿）。'
+  },
+
+  // ---------------------------------------------------------------- 科技
+  research_station: {
+    id: 'research_station', name: '研究站', category: 'tech', width: 2, height: 2,
+    cost: [{ itemId: 'plank', count: 12 }, { itemId: 'glass', count: 6 }, { itemId: 'circuit', count: 2 }, { itemId: 'iron', count: 6 }],
+    goldCost: 400, energyConsumption: 4, waterConsumption: 1, workersRequired: 1,
+    unlockTechnology: 'electronics', interactive: true,
+    description: '把科技点转化为科技树节点，并为周边农田提供分析加成（§30 §35）。'
+  },
+
+  // ---------------------------------------------------------------- 公共设施
+  well: {
+    id: 'well', name: '水井', category: 'public', width: 1, height: 1,
+    cost: [{ itemId: 'stone', count: 8 }, { itemId: 'wood', count: 4 }],
+    energyConsumption: 0, waterConsumption: 0, workersRequired: 0, interactive: true,
+    description: 'MVP 饮水与取水点，玩家在此补给水壶；上游污染会使水井水质变差。'
+  },
+  water_tower: {
+    id: 'water_tower', name: '水塔', category: 'public', width: 1, height: 2,
+    cost: [{ itemId: 'stone', count: 14 }, { itemId: 'plank', count: 8 }, { itemId: 'irrigation_pipe', count: 1 }, { itemId: 'iron', count: 3 }],
+    goldCost: 150, energyConsumption: 2, waterConsumption: 0, workersRequired: 0,
+    unlockTechnology: 'auto_irrigation',
+    description: '自动灌溉的起点：水塔→水泵→管道→农田（§31），无需玩家逐块浇水。'
+  },
+  reservoir: {
+    id: 'reservoir', name: '蓄水池', category: 'public', width: 3, height: 3,
+    cost: [{ itemId: 'stone', count: 28 }, { itemId: 'plank', count: 10 }],
+    goldCost: 100, energyConsumption: 0, waterConsumption: 0, workersRequired: 0,
+    unlockTechnology: 'water_management', ecoDelta: 0.6, pollutionFilter: 0.8, interactive: true,
+    description: '收集雨水缓解干旱、削减暴雨洪水风险，并提供污水沉淀与净化（§19 §34）。'
+  },
+  market_stall: {
+    id: 'market_stall', name: '集市摊位', category: 'public', width: 2, height: 1,
+    cost: [{ itemId: 'plank', count: 6 }, { itemId: 'stone', count: 4 }, { itemId: 'thatch', count: 4 }],
+    goldCost: 60, energyConsumption: 0, waterConsumption: 0, workersRequired: 1,
+    unlockTechnology: 'marketplace', interactive: true,
+    description: '出售农产品与接订单的场所，价格随全村供需每日浮动（§28 §29）。'
+  },
+  park: {
+    id: 'park', name: '生态公园', category: 'public', width: 2, height: 2,
+    cost: [{ itemId: 'flower', count: 8 }, { itemId: 'grass', count: 10 }, { itemId: 'stone', count: 6 }],
+    goldCost: 80, energyConsumption: 0, waterConsumption: 1, workersRequired: 0,
+    unlockTechnology: 'landscape', ecoDelta: 2.0, pollutionFilter: 0.5, interactive: true,
+    description: '提升休闲与社交维度，居民活动增加并带动周边生物多样性（§27 §18）。'
+  },
+
+  // ---------------------------------------------------------------- 生态
+  compost_bin: {
+    id: 'compost_bin', name: '堆肥桶', category: 'ecology', width: 1, height: 1,
+    cost: [{ itemId: 'wood', count: 6 }, { itemId: 'stone', count: 2 }, { itemId: 'grass', count: 8 }],
+    energyConsumption: 0, waterConsumption: 0, workersRequired: 0,
+    production: { everyHours: 24, input: [{ itemId: 'manure', count: 2 }, { itemId: 'grass', count: 2 }], output: [{ itemId: 'compost', count: 1 }] },
+    unlockTechnology: 'soil_management', outputsCompost: true, ecoDelta: 0.8, interactive: true,
+    description: '粪便与秸秆变堆肥（manure×2→compost×1，即 MANURE_TO_COMPOST_RATIO 0.5），回田提升肥力与土壤健康。'
+  },
+  bee_farm: {
+    id: 'bee_farm', name: '蜂场', category: 'ecology', width: 1, height: 2,
+    cost: [{ itemId: 'plank', count: 6 }, { itemId: 'grass', count: 6 }, { itemId: 'stone', count: 2 }],
+    goldCost: 100, energyConsumption: 0, waterConsumption: 0, workersRequired: 0,
+    animalCapacity: { animalId: 'bee', max: 12 },
+    unlockTechnology: 'beekeeping', ecoDelta: 2.5, interactive: true,
+    description: '蜜蜂授粉→果树与蔬菜增产→村庄收入上升（§61 的典型生态反馈）。'
+  },
+  forest_reserve: {
+    id: 'forest_reserve', name: '森林保护区', category: 'ecology', width: 4, height: 3,
+    cost: [{ itemId: 'sapling', count: 10 }, { itemId: 'wood', count: 8 }, { itemId: 'stone', count: 6 }],
+    goldCost: 50, energyConsumption: 0, waterConsumption: 0, workersRequired: 0,
+    unlockTechnology: 'forest_management', ecoDelta: 4.0, pollutionFilter: 1.2,
+    description: '禁止采伐的保护区：固碳、涵养水源、维持野生动物与生物多样性（§17 §18）。'
+  },
+
+  // ---------------------------------------------------------------- 能源
+  solar_panel: {
+    id: 'solar_panel', name: '太阳能板', category: 'energy', width: 2, height: 1,
+    cost: [{ itemId: 'glass', count: 6 }, { itemId: 'iron', count: 4 }, { itemId: 'circuit', count: 1 }, { itemId: 'plank', count: 4 }],
+    goldCost: 250, energyConsumption: -6, waterConsumption: 0, workersRequired: 0,
+    unlockTechnology: 'solar_energy', ecoDelta: 1.5,
+    description: '晴天正午输出最高、冬季与暴雨显著下降（energyConsumption 负值=发电）。'
+  },
+  wind_turbine: {
+    id: 'wind_turbine', name: '风力发电机', category: 'energy', width: 2, height: 2,
+    cost: [{ itemId: 'plank', count: 10 }, { itemId: 'board', count: 2 }, { itemId: 'iron', count: 8 }, { itemId: 'machine_part', count: 2 }],
+    goldCost: 300, energyConsumption: -10, waterConsumption: 0, workersRequired: 0,
+    unlockTechnology: 'wind_energy', ecoDelta: 2.0,
+    description: '大风天气输出激增、无风时几乎停转，适合与水/太阳能互补构成微电网。'
+  },
+  water_mill: {
+    id: 'water_mill', name: '水力磨坊', category: 'energy', width: 2, height: 2,
+    cost: [{ itemId: 'wood', count: 16 }, { itemId: 'stone', count: 10 }, { itemId: 'plank', count: 6 }, { itemId: 'machine_part', count: 1 }],
+    goldCost: 200, energyConsumption: -8, waterConsumption: 0, workersRequired: 0,
+    unlockTechnology: 'water_power', ecoDelta: 1.0,
+    description: '需临河/临湖建造，旱季出力的下降会逼玩家修建蓄水池调节径流。'
+  },
+
+  // ---------------------------------------------------------------- 物流
+  warehouse: {
+    id: 'warehouse', name: '仓库', category: 'logistics', width: 3, height: 2,
+    cost: [{ itemId: 'plank', count: 14 }, { itemId: 'stone', count: 10 }, { itemId: 'iron', count: 2 }],
+    goldCost: 120, energyConsumption: 0, waterConsumption: 0, workersRequired: 1,
+    storageCapacity: 40, unlockTechnology: 'storage_logistics', interactive: true,
+    description: '大容量存储；接入传送带后成为全自动物流链的枢纽（§32）。'
+  }
+};

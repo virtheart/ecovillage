@@ -1,0 +1,32 @@
+# 默认编排 = 生产模式（AGENTS.md §53）
+#   docker compose up -d          构建并启动
+#   docker compose logs -f        看日志
+#   docker compose down           停止
+# 局域网访问：http://192.168.31.106:6001
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ecovillage:latest
+    container_name: ecovillage
+    restart: unless-stopped
+    ports:
+      # 宿主 0.0.0.0:6001 -> 容器 6001；手机同网段直接访问
+      - '6001:6001'
+    environment:
+      # 仅用于占位说明：前端不读任何 key（§44）。真实 key 只在宿主机
+      # `pnpm assets:generate` 时使用，绝不注入本容器。
+      NODE_ENV: production
+    healthcheck:
+      test: ['CMD', 'wget', '--quiet', '--output-document=/dev/null', '--tries=1', 'http://127.0.0.1:6001/']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - ecovillage
+
+networks:
+  ecovillage:
+    name: ecovillage

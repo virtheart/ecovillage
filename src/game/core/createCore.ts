@@ -1,0 +1,809 @@
+import { PLAYER_MAX_STAMINA, SAVE_SLOT_AUTO, TILE_SIZE } from '../constants';
+import {
+  GameEvent,
+  TerrainType,
+  ToolType,
+  type BuildingDefinition,
+  type ClockState,
+  type OrderDefinition,
+  type ResourceNode,
+  type SaveSnapshot
+} from '../types';
+import { bus, emit } from '../events/EventBus';
+import { clamp, clamp01, Rng, uid } from '../../utils/math';
+import { generateWorld, seedResourceNodes, type GeneratedWorld } from '../world/WorldGenerator';
+import { World } from '../world/World';
+import { ChunkIndex } from '../world/ActiveRegion';
+import {
+  freshGameState,
+  setEventEmitter,
+  type Definitions,
+  type GameState
+} from '../state/GameState';
+import { TimeSystem } from '../systems/TimeSystem';
+import { WeatherSystem } from '../systems/WeatherSystem';
+import { WaterSystem } from '../systems/WaterSystem';
+import { EcologySystem } from '../systems/EcologySystem';
+import { createDayContext, DayScheduler, type DayContext } from '../systems/DayScheduler';
+import { adaptEcology, adaptTime, adaptWater, adaptWeather } from './Facades';
+import { speedMultiplierAt } from '../systems/BuildingSystem';
+import { canPlace as canPlaceOn } from '../entities/Building';
+import { AutoSave, hasAnySave, loadGame, saveGame } from '../systems/SaveSystem';
+import { SnapshotProjector } from '../engine/SnapshotProjector';
+import { TargetSelector, type WorkTarget } from '../engine/TargetSelector';
+import { chooseVerb, pickFertilizer, pickSeedFor, VERB_LABEL, type Verb } from './PlayerVerbs';
+import * as Inv from '../managers/InventoryManager';
+import {
+  ANIMALS,
+  BUILDINGS,
+  CROPS,
+  ITEMS,
+  ORDERS,
+  RECIPES,
+  RESOURCE_NODES,
+  TECHNOLOGIES
+} from '../data';
+import type { CoreDefs, CoreView, GameCoreAPI } from '../GameCoreAPI';
+import type { HUDStateSnapshot, ToastKind } from '../../ui/contract';
+import type { WorkOutcome } from '../GameCoreAPI';
+
+const SEED_KEY = 'ecovillage.worldSeed';
+
+const ORDERS_BY_ID: Record<string, OrderDefinition> = Object.fromEntries(
+  ORDERS.map((o) => [o.id, o])
+);
+
+const WEATHER_INTENSITY: Record<string, number> = {
+  sunny: 0,
+  cloudy: 0.1,
+  lightRain: 0.4,
+  storm: 0.8,
+  thunderstorm: 0.95,
+  windy: 0.15,
+  drought: 0.05,
+  coldSnap: 0.2,
+  snow: 0.55
+};
+
+/**
+ * 集成核心：唯一同时认识世界、玩法系统、存档与视图需求的地方。
+ * MainScene 只调这里；玩法系统只认 DayContext；日结算顺序由 DayScheduler 负责。
+ */
+export class GameCore implements GameCoreAPI {
+  readonly defs: CoreDefs = {
+    crops: CROPS,
+    animals: ANIMALS,
+    buildings: BUILDINGS,
+    resources: RESOURCE_NODES,
+    items: ITEMS,
+    recipes: RECIPES,
+    technologies: TECHNOLOGIES
+  };
+
+  private generated!: GeneratedWorld;
+  private world!: World;
+  private state!: GameState;
+  private time!: TimeSystem;
+  private water!: WaterSystem;
+  private weather!: WeatherSystem;
+  private ecology!: EcologySystem;
+  private chunks!: ChunkIndex;
+  private selector!: TargetSelector;
+  private projector!: SnapshotProjector;
+  private ctx!: DayContext;
+  private scheduler = new DayScheduler();
+
+  private autoSave: AutoSave | null = null;
+  private buildMode: string | null = null;
+  private paused = false;
+  private started = false;
+  private passiveCursor = 0;
+
+  constructor() {
+    // 玩法系统通过 gameEmit 说话，这里把它们接到 Phaser 事件总线
+    setEventEmitter((event, payload) => emit(event, payload));
+  }
+
+  get view(): CoreView {
+    if (!this.started) {
+      return {
+        world: this.world,
+        state: this.state,
+        clock: this.blankClock(),
+        weather: 'sunny',
+        weatherIntensity: 0,
+        timeOfDay: 'dawn',
+        isNight: false,
+        season: 'spring',
+        target: this.blankTarget(),
+        buildMode: null,
+        paused: false
+      };
+    }
+    const clock = this.state.clock;
+    return {
+      world: this.world,
+      state: this.state,
+      clock,
+      weather: clock.weather,
+      weatherIntensity: WEATHER_INTENSITY[clock.weather] ?? 0,
+      timeOfDay: clock.timeOfDay,
+      isNight: clock.timeOfDay === 'night',
+      season: clock.season,
+      target: this.selector.current(),
+      buildMode: this.buildMode,
+      paused: this.paused
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // 启动
+  // -------------------------------------------------------------------------
+
+  async boot(): Promise<'loaded' | 'new'> {
+    const seed = this.readSeed();
+    this.generated = generateWorld(seed);
+    this.world = this.generated.world;
+    this.state = freshGameState(seed);
+    this.time = new TimeSystem(1);
+    this.water = new WaterSystem();
+    this.weather = new WeatherSystem(this.world, this.water);
+    this.ecology = new EcologySystem(this.world, this.water);
+    this.chunks = new ChunkIndex(this.world);
+    this.selector = new TargetSelector(this.world, this.state);
+
+    this.ctx = createDayContext({
+      world: this.world,
+      state: this.state,
+      defs: this.definitions(),
+      time: adaptTime(this.time),
+      weather: adaptWeather(this.weather),
+      water: adaptWater(this.water, this.world),
+      ecology: adaptEcology(this.ecology, this.definitions())
+    });
+
+    const saved = (await hasAnySave()) ? await loadGame(SAVE_SLOT_AUTO) : null;
+    if (saved) this.applySnapshot(saved);
+    else this.openNewWorld();
+
+    this.started = true;
+    this.bindClock();
+    this.wireClock();
+
+    this.autoSave = new AutoSave(() => this.buildSaveSnapshot(), SAVE_SLOT_AUTO);
+    this.autoSave.onError((error) => {
+      emit(GameEvent.Toast, { message: `自动存档失败：${error.message}`, kind: 'warn' as ToastKind });
+    });
+    return saved ? 'loaded' : 'new';
+  }
+
+  private definitions(): Definitions {
+    return {
+      crops: CROPS,
+      animals: ANIMALS,
+      buildings: BUILDINGS,
+      items: ITEMS,
+      resources: RESOURCE_NODES,
+      recipes: RECIPES,
+      technologies: TECHNOLOGIES,
+      orders: ORDERS_BY_ID
+    };
+  }
+
+  canPlaceBuilding(defId: string, tx: number, ty: number): boolean {
+    if (!this.started) return false;
+    return canPlaceOn(this.world, this.state, this.definitions(), defId, tx, ty).ok;
+  }
+
+  /**
+   * TimeSystem 原地推进它自己那份 ClockState，而所有玩法系统读的是 state.clock。
+   * 让两者指向同一个对象，时钟才会真的在 HUD 与各系统之间流动。
+   */
+  private bindClock(): void {
+    this.state.clock = this.time.state;
+  }
+
+  private openNewWorld(): void {
+    const { tx, ty } = this.generated.spawn;
+    this.state.player.px = tx * TILE_SIZE + TILE_SIZE / 2;
+    this.state.player.py = ty * TILE_SIZE + TILE_SIZE * 0.9;
+    this.spawnResources();
+    this.refreshEcology();
+  }
+
+  /** 世界生成器只给"种子"，实体由核心创建，保证 occupancy 与实体一致 */
+  private spawnResources(): void {
+    const rng = new Rng(this.world.seed ^ 0x5eed);
+    for (const seed of seedResourceNodes(this.world, rng)) {
+      const def = RESOURCE_NODES[seed.defId];
+      if (!def) continue;
+      const tree = seed.defId.startsWith('tree');
+      const node: ResourceNode = {
+        id: uid('res'),
+        defId: seed.defId,
+        tx: seed.tx,
+        ty: seed.ty,
+        hp: def.hits,
+        ageDays: rng.int(60, 900),
+        health: 1,
+        stage: tree ? (rng.chance(0.75) ? 'mature' : 'young') : 'mature'
+      };
+      this.state.addResource(node);
+      this.world.setOccupancy(node.tx, node.ty, { kind: 'resource', refId: node.id });
+    }
+  }
+
+  private readSeed(): number {
+    const stored = Number(localStorage.getItem(SEED_KEY));
+    if (Number.isFinite(stored) && stored > 0) return stored;
+    const created = Math.floor(Math.random() * 1_000_000) + 1;
+    localStorage.setItem(SEED_KEY, String(created));
+    return created;
+  }
+
+  private wireClock(): void {
+    this.time.onHour((hour) => {
+      const clock = this.state.clock;
+      this.weather.tickHour(hour, clock.season, clock.day, clock.temperature);
+      this.weather.applyPrecipitation();
+      this.scheduler.runHourly(this.ctx);
+    });
+    this.time.onDaily(() => this.scheduler.run(this.ctx));
+    this.time.onSeason((season) => {
+      emit(GameEvent.SeasonChanged, { season, year: this.state.clock.year });
+    });
+    bus.on(GameEvent.DayStarted, () => {
+      this.refreshEcology();
+    });
+  }
+
+  /**
+   * 生态分数统一走 DayScheduler 那一条路径（§33）。
+   * 之前这里另算一套，导致 HUD 在"开局"与"过一天"之间看到两个互相矛盾的等级。
+   */
+  refreshEcology(): void {
+    if (!this.ctx) return;
+    const report = this.ctx.ecology.recompute(this.scheduler.ecoInputs(this.ctx));
+    if (report) this.state.eco = report;
+    this.scheduler.syncEcoStats(this.ctx);
+  }
+
+  // -------------------------------------------------------------------------
+  // 每帧
+  // -------------------------------------------------------------------------
+
+  tick(deltaMs: number): void {
+    if (!this.started || this.paused) return;
+    this.time.update(deltaMs);
+    this.autoSave?.tick(Date.now());
+    this.dressPassiveArea(deltaMs);
+  }
+
+  /** 远处只做最廉价的水分弛豫，真正的生长留给日结算（§52 Active/Passive 分区） */
+  private dressPassiveArea(deltaMs: number): void {
+    const chunks = this.chunks.passiveChunks();
+    if (chunks.length === 0 || deltaMs <= 0) return;
+    const perFrame = Math.max(1, Math.ceil(chunks.length / 8));
+    for (let i = 0; i < perFrame; i++) {
+      const chunk = chunks[this.passiveCursor % chunks.length];
+      this.passiveCursor += 1;
+      if (chunk === undefined) continue;
+      for (const { tx, ty } of this.chunks.tilesOf(chunk)) {
+        const tile = this.world.getTile(tx, ty);
+        if (!tile) continue;
+        const target = tile.terrainType === TerrainType.Wetland ? 0.85 : 0.42;
+        tile.soil.moisture = clamp01(tile.soil.moisture + (target - tile.soil.moisture) * 0.002);
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 玩家
+  // -------------------------------------------------------------------------
+
+  movePlayer(dirX: number, dirY: number, running: boolean, deltaMs: number): void {
+    if (dirX === 0 && dirY === 0) return;
+    const tx = Math.floor(this.state.player.px / TILE_SIZE);
+    const ty = Math.floor(this.state.player.py / TILE_SIZE);
+    this.ctx.player.move(this.ctx, dirX, dirY, deltaMs / 1000, running, speedMultiplierAt(this.world, tx, ty));
+  }
+
+  selectTool(tool: ToolType): void {
+    if (!this.state.player.tools.includes(tool)) {
+      emit(GameEvent.Toast, { message: '这个工具还没解锁', kind: 'warn' as ToastKind });
+      return;
+    }
+    this.state.player.selectedTool = tool;
+    this.ctx.player.selectTool(tool);
+  }
+
+  cycleTool(dir: 1 | -1): void {
+    const tools = this.state.player.tools;
+    const index = tools.indexOf(this.state.player.selectedTool);
+    const next = tools[(index + dir + tools.length) % tools.length];
+    if (next) this.selectTool(next);
+  }
+
+  // -------------------------------------------------------------------------
+  // 主动作：一块地一次点到位（移动端核心交互）
+  // -------------------------------------------------------------------------
+
+  primaryAction(): WorkOutcome {
+    const target = this.selector.current();
+    if (!target.inRange) {
+      const offset = this.selector.walkOffsetFor(target);
+      return offset
+        ? { ok: false, sfx: 'click', toast: { message: '正在走过去…', kind: 'info' as ToastKind } }
+        : { ok: false, toast: { message: '太远了', kind: 'warn' as ToastKind } };
+    }
+    const verb = chooseVerb(this.verbContext(target));
+    if (verb === 'idle') {
+      return { ok: false, toast: { message: '这里暂时没什么可做', kind: 'info' as ToastKind } };
+    }
+    return this.applyVerb(verb, target);
+  }
+
+  private verbContext(target: WorkTarget) {
+    const tile = this.world.getTile(target.tx, target.ty);
+    const occ = target.occupancy;
+    const plant = occ?.kind === 'plant' ? this.state.plantAt(target.tx, target.ty) : undefined;
+    const resource = occ?.kind === 'resource' ? this.state.resourceAt(target.tx, target.ty) : undefined;
+    const building = occ?.kind === 'building' ? this.state.buildingAt(target.tx, target.ty) : undefined;
+    return {
+      tool: this.state.player.selectedTool,
+      terrain: tile?.terrainType ?? null,
+      occupancy: occ,
+      tile,
+      resourceDef: resource ? RESOURCE_NODES[resource.defId] : undefined,
+      cropDef: plant ? CROPS[plant.cropId] : undefined,
+      harvestable: plant?.stage === 'harvestable',
+      buildingId: building?.defId,
+      season: this.state.clock.season,
+      items: ITEMS,
+      inventory: this.state.player.inventory
+    };
+  }
+
+  private applyVerb(verb: Verb, target: WorkTarget): WorkOutcome {
+    const ctx = this.ctx;
+    const { tx, ty } = target;
+    const here = { tx, ty };
+
+    switch (verb) {
+      case 'chop': {
+        const before = Inv.count(this.state, 'wood');
+        const ok = ctx.forestry.chop(ctx, tx, ty);
+        if (!ok) return { ok: false, sfx: 'error', toast: { message: '砍不动，工具或树种不对', kind: 'warn' as ToastKind } };
+        const gain = Inv.count(this.state, 'wood') - before;
+        return {
+          ok: true,
+          sfx: 'chop',
+          animate: true,
+          popup: { text: gain > 0 ? `+${gain} 木材` : '再砍几下', ...here }
+        };
+      }
+      case 'mine': {
+        const before = Inv.count(this.state, 'stone');
+        const ok = ctx.mining.mine(ctx, tx, ty);
+        if (!ok) return { ok: false, sfx: 'error', toast: { message: '这里挖不出东西', kind: 'warn' as ToastKind } };
+        return {
+          ok: true,
+          sfx: 'mine',
+          animate: true,
+          popup: { text: `+${Math.max(0, Inv.count(this.state, 'stone') - before)} 石`, ...here }
+        };
+      }
+      case 'gather': {
+        const got = ctx.forestry.harvestFruit(ctx, tx, ty);
+        return got.length > 0
+          ? { ok: true, sfx: 'harvest', animate: true, popup: { text: `+${got.reduce((s, g) => s + g.count, 0)}`, ...here } }
+          : { ok: false, toast: { message: '还没到可以采的时候', kind: 'info' as ToastKind } };
+      }
+      case 'till': {
+        const ok = ctx.farming.till(ctx, tx, ty);
+        return ok
+          ? { ok: true, sfx: 'till', animate: true, popup: { text: '开荒', ...here } }
+          : { ok: false, sfx: 'error', toast: { message: '这块地开不了', kind: 'warn' as ToastKind } };
+      }
+      case 'plant': {
+        const seed = pickSeedFor(this.state.player.inventory, CROPS, ITEMS, this.state.clock.season);
+        if (!seed) return { ok: false, sfx: 'error', toast: { message: '没有可种的种子', kind: 'warn' as ToastKind } };
+        const planted = ctx.farming.plant(ctx, tx, ty, seed.cropId);
+        return planted
+          ? { ok: true, sfx: 'plant', animate: true, popup: { text: `种下${CROPS[seed.cropId]?.name ?? seed.cropId}`, ...here } }
+          : { ok: false, sfx: 'error', toast: { message: '先开荒才能播种', kind: 'warn' as ToastKind } };
+      }
+      case 'water': {
+        if (this.state.waterCan < 0.05) {
+          return { ok: false, sfx: 'error', toast: { message: '水壶空了，去水井或水边打水', kind: 'warn' as ToastKind } };
+        }
+        const ok = ctx.farming.water(ctx, tx, ty);
+        return ok
+          ? { ok: true, sfx: 'water', animate: true, popup: { text: '浇水', ...here } }
+          : { ok: false, toast: { message: '这里不需要浇水', kind: 'info' as ToastKind } };
+      }
+      case 'refill': {
+        const ok = ctx.farming.refillCan(ctx, tx, ty);
+        return ok
+          ? { ok: true, sfx: 'water', popup: { text: '水壶满了', ...here } }
+          : { ok: false, toast: { message: '这里没有水可打', kind: 'warn' as ToastKind } };
+      }
+      case 'fertilize': {
+        const itemId = pickFertilizer(this.state.player.inventory);
+        if (!itemId) return { ok: false, sfx: 'error', toast: { message: '没有堆肥或化肥', kind: 'warn' as ToastKind } };
+        const ok = ctx.farming.fertilize(ctx, tx, ty, itemId);
+        return ok
+          ? {
+              ok: true,
+              sfx: 'plant',
+              popup: { text: itemId === 'compost' ? '堆肥养地' : '化肥催长（伤地）', ...here }
+            }
+          : { ok: false, toast: { message: '这里施肥没用', kind: 'info' as ToastKind } };
+      }
+      case 'weed': {
+        const ok = ctx.farming.weed(ctx, tx, ty);
+        return ok
+          ? { ok: true, sfx: 'till', popup: { text: '除草', ...here } }
+          : { ok: false, toast: { message: '没有杂草', kind: 'info' as ToastKind } };
+      }
+      case 'harvest': {
+        const before = this.state.stats['harvest_yield'] ?? 0;
+        const plant = ctx.farming.harvest(ctx, tx, ty);
+        if (!plant) return { ok: false, sfx: 'error', toast: { message: '还不能收获', kind: 'info' as ToastKind } };
+        this.state.bump('harvest_yield', 0);
+        const gain = Math.max(0, (this.state.stats['harvest_yield'] ?? 0) - before);
+        return {
+          ok: true,
+          sfx: 'harvest',
+          animate: true,
+          popup: { text: gain > 0 ? `收获 +${gain}` : '收获', ...here }
+        };
+      }
+      case 'collect': {
+        const moved = this.drainStorage(tx, ty);
+        return moved > 0
+          ? { ok: true, sfx: 'harvest', animate: true, popup: { text: `收取 ${moved} 件`, ...here } }
+          : { ok: true, sfx: 'cluck', toast: { message: '还没产出，等动物吃食', kind: 'info' as ToastKind } };
+      }
+      case 'use': {
+        const building = this.state.buildingAt(tx, ty);
+        const def = building ? BUILDINGS[building.defId] : undefined;
+        return { ok: true, sfx: 'click', toast: { message: this.serviceHint(def), kind: 'info' as ToastKind } };
+      }
+      default:
+        return { ok: false, toast: { message: VERB_LABEL.idle, kind: 'info' as ToastKind } };
+    }
+  }
+
+  private serviceHint(def?: BuildingDefinition): string {
+    if (!def) return '这里暂时用不上';
+    if (def.id === 'market_stall') return '打开背包或市场面板出售农产品';
+    if (def.id === 'workbench' || def.id === 'kitchen' || def.id === 'sawmill') return '在制作面板里开工';
+    if (def.id === 'research_station') return '研究站每天为你积累科技点';
+    if (def.id === 'compost_bin') return '堆肥桶把粪便变成肥料';
+    return def.description;
+  }
+
+  /** 把畜舍/仓库缓存里的产物搬进玩家背包 */
+  private drainStorage(tx: number, ty: number): number {
+    const building = this.state.buildingAt(tx, ty);
+    if (!building) return 0;
+    let moved = 0;
+    for (const stack of [...building.inventory]) {
+      const accepted = Inv.addItem(this.state, stack.itemId, stack.count);
+      if (accepted > 0) {
+        moved += accepted;
+        stack.count -= accepted;
+      }
+    }
+    building.inventory = building.inventory.filter((s) => s.count > 0);
+    return moved;
+  }
+
+  // -------------------------------------------------------------------------
+  // 建造
+  // -------------------------------------------------------------------------
+
+  setBuildMode(buildingId: string | null): WorkOutcome {
+    this.buildMode = buildingId;
+    if (!buildingId) return { ok: true };
+    const def = BUILDINGS[buildingId];
+    if (!def) return { ok: false, toast: { message: '未知建筑', kind: 'bad' as ToastKind } };
+    return { ok: true, sfx: 'click', toast: { message: `放置${def.name}：点地块确认`, kind: 'info' as ToastKind } };
+  }
+
+  tryBuildAt(tx: number, ty: number): WorkOutcome {
+    const defId = this.buildMode;
+    if (!defId) return { ok: false, toast: { message: '先选一种建筑', kind: 'warn' as ToastKind } };
+    const built = this.ctx.buildings.place(this.ctx, defId, tx, ty);
+    if (!built) {
+      // 具体原因由 BuildingSystem 以 toast 给出（避免两条矛盾提示）
+      return { ok: false, sfx: 'error' };
+    }
+    this.buildMode = null;
+    this.refreshEcology();
+    return {
+      ok: true,
+      sfx: 'build',
+      popup: { text: '建成', tx, ty },
+      toast: { message: `${BUILDINGS[defId]?.name ?? defId} 建好了`, kind: 'good' as ToastKind }
+    };
+  }
+
+  tapAt(tx: number, ty: number): void {
+    this.selector.setTapTile(tx, ty);
+    if (this.buildMode) {
+      const outcome = this.tryBuildAt(tx, ty);
+      if (outcome.toast) emit(GameEvent.Toast, outcome.toast);
+      if (outcome.popup) emit(GameEvent.WorldPopup, outcome.popup);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 经济 / 制作 / 订单 / 科技
+  // -------------------------------------------------------------------------
+
+  sell(itemId: string, count: number): WorkOutcome {
+    const gold = this.ctx.economy.sell(this.ctx, itemId, count);
+    if (gold <= 0) return { ok: false, sfx: 'error', toast: { message: '现在没人收这个', kind: 'warn' as ToastKind } };
+    return {
+      ok: true,
+      sfx: 'coin',
+      popup: {
+        text: `+${Math.round(gold)} 金`,
+        tx: Math.floor(this.state.player.px / TILE_SIZE),
+        ty: Math.floor(this.state.player.py / TILE_SIZE)
+      }
+    };
+  }
+
+  sellAll(): WorkOutcome {
+    const gold = this.ctx.economy.sellAll(this.ctx);
+    return gold > 0
+      ? { ok: true, sfx: 'coin', toast: { message: `清仓卖了 ${Math.round(gold)} 金币`, kind: 'good' as ToastKind } }
+      : { ok: false, toast: { message: '没有可卖的东西', kind: 'info' as ToastKind } };
+  }
+
+  craft(recipeId: string): WorkOutcome {
+    const check = this.ctx.crafting.canCraft(this.ctx, recipeId);
+    if (!check.ok) return { ok: false, sfx: 'error', toast: { message: check.reason ?? '材料不足', kind: 'warn' as ToastKind } };
+    const started = this.ctx.crafting.craft(this.ctx, recipeId);
+    return started
+      ? { ok: true, sfx: 'build', toast: { message: `${RECIPES[recipeId]?.name ?? recipeId} 开工`, kind: 'good' as ToastKind } }
+      : { ok: false, toast: { message: '现在做不了', kind: 'warn' as ToastKind } };
+  }
+
+  acceptOrder(orderId: string): WorkOutcome {
+    const ok = this.ctx.orders.accept(this.ctx, orderId);
+    return ok
+      ? { ok: true, sfx: 'click', toast: { message: `接单：${ORDERS_BY_ID[orderId]?.title ?? orderId}`, kind: 'good' as ToastKind } }
+      : { ok: false, sfx: 'error', toast: { message: '这个订单现在接不了', kind: 'warn' as ToastKind } };
+  }
+
+  deliverOrder(orderId: string): WorkOutcome {
+    const ok = this.ctx.orders.deliver(this.ctx, orderId);
+    return ok
+      ? { ok: true, sfx: 'coin', toast: { message: '订单已交付', kind: 'good' as ToastKind } }
+      : { ok: false, sfx: 'error', toast: { message: '货物还没凑齐', kind: 'warn' as ToastKind } };
+  }
+
+  research(techId: string): WorkOutcome {
+    const check = this.ctx.research.canResearch(this.ctx, techId);
+    if (!check.ok) return { ok: false, sfx: 'error', toast: { message: check.reason ?? '暂时研究不了', kind: 'warn' as ToastKind } };
+    const ok = this.ctx.research.research(this.ctx, techId);
+    return ok
+      ? { ok: true, sfx: 'coin', toast: { message: `研究完成：${TECHNOLOGIES[techId]?.name ?? techId}`, kind: 'good' as ToastKind } }
+      : { ok: false, toast: { message: '研究失败', kind: 'warn' as ToastKind } };
+  }
+
+  fastForward(days: number): WorkOutcome {
+    const before = this.state.clock.day;
+    this.time.advance(clamp(days, 0.5, 12));
+    const passed = Math.max(0, this.state.clock.day - before);
+    this.refreshEcology();
+    return {
+      ok: true,
+      sfx: 'day',
+      toast: { message: passed > 0 ? `过了 ${passed} 天` : '时间没有推进', kind: 'info' as ToastKind }
+    };
+  }
+
+  setPaused(value: boolean): void {
+    this.paused = value;
+    this.time.pause(value);
+  }
+
+  // -------------------------------------------------------------------------
+  // 存档
+  // -------------------------------------------------------------------------
+
+  private buildSaveSnapshot(): SaveSnapshot {
+    return {
+      version: 3,
+      savedAt: Date.now(),
+      tiles: this.world.serialize(),
+      ...this.state.serialize()
+    };
+  }
+
+  private applySnapshot(data: SaveSnapshot): void {
+    this.world.load(data.tiles);
+    this.state.restore(data);
+    this.state.clock = { ...this.state.clock, ...data.clock };
+    this.time.restore(this.state.clock);
+    this.bindClock();
+    this.weather.restore(
+      { weather: this.state.clock.weather, remaining: this.state.clock.weatherRemaining },
+      this.state.clock.season
+    );
+    this.water.restore({ ...this.state.village.water, capacity: 200 });
+    this.ecology.restore(this.state.eco.metrics);
+    // 玩家位置来自存档，只做边界收敛，不能覆盖回出生点
+    this.state.player.px = clamp(this.state.player.px, TILE_SIZE, this.world.width * TILE_SIZE - TILE_SIZE);
+    this.state.player.py = clamp(this.state.player.py, TILE_SIZE, this.world.height * TILE_SIZE - TILE_SIZE);
+  }
+
+  async save(): Promise<WorkOutcome> {
+    const result = await saveGame(SAVE_SLOT_AUTO, this.buildSaveSnapshot());
+    return result.ok
+      ? { ok: true, sfx: 'click', toast: { message: `已保存（${this.backendName(result.backend)}）`, kind: 'good' as ToastKind } }
+      : { ok: false, toast: { message: `保存失败：${result.error ?? '未知原因'}`, kind: 'bad' as ToastKind } };
+  }
+
+  private backendName(backend: string): string {
+    return backend === 'indexeddb' ? 'IndexedDB' : '本地存储';
+  }
+
+  async load(): Promise<WorkOutcome> {
+    const data = await loadGame(SAVE_SLOT_AUTO);
+    if (!data) return { ok: false, toast: { message: '没有可用存档', kind: 'warn' as ToastKind } };
+    this.applySnapshot(data);
+    return { ok: true, sfx: 'click', toast: { message: '读档完成', kind: 'good' as ToastKind } };
+  }
+
+  newGame(): WorkOutcome {
+    localStorage.removeItem(SEED_KEY);
+    return {
+      ok: true,
+      sfx: 'click',
+      toast: { message: '下次刷新将开启一块新荒地', kind: 'info' as ToastKind }
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // HUD 投影
+  // -------------------------------------------------------------------------
+
+  private ensureProjector(): SnapshotProjector {
+    if (this.projector) return this.projector;
+    this.projector = new SnapshotProjector({
+      state: this.state,
+      clock: () => this.state.clock,
+      eco: () => this.state.eco,
+      wateringCan: () => this.state.waterCan,
+      energy: () => this.state.village.energy,
+      items: ITEMS,
+      buildings: BUILDINGS,
+      recipes: RECIPES,
+      technologies: TECHNOLOGIES,
+      contextHint: () => this.contextHint(),
+      paused: () => this.paused,
+      buildMode: () => this.buildMode,
+      lastSavedAt: () => this.autoSave?.lastSavedAt() ?? 0
+    });
+    return this.projector;
+  }
+
+  /** 移动端最需要的一句话提示：这块地能干什么 */
+  private contextHint(): string | null {
+    if (!this.started) return null;
+    const target = this.selector.current();
+    const occ = target.occupancy;
+    if (!occ) {
+      const tile = this.world.getTile(target.tx, target.ty);
+      if (!tile) return null;
+      return tile.terrainType === TerrainType.Farmland ? '已开荒 · 可播种' : '空地 · 锄头可开荒';
+    }
+    const verb = chooseVerb(this.verbContext(target));
+    return target.inRange ? VERB_LABEL[verb] : `${VERB_LABEL[verb]} · 需要走近`;
+  }
+
+  snapshot(): HUDStateSnapshot {
+    if (!this.started) return this.blankSnapshot();
+    this.state.waterCan = clamp01(this.state.waterCan);
+    return this.ensureProjector().snapshot();
+  }
+
+  buildOptions(): ReturnType<GameCoreAPI['buildOptions']> {
+    return this.started ? this.ensureProjector().buildOptions() : [];
+  }
+
+  craftOptions(): ReturnType<GameCoreAPI['craftOptions']> {
+    return this.started ? this.ensureProjector().craftOptions() : [];
+  }
+
+  techOptions(): ReturnType<GameCoreAPI['techOptions']> {
+    return this.started ? this.ensureProjector().techOptions() : [];
+  }
+
+  private blankClock(): ClockState {
+    return {
+      totalMinutes: 6 * 60,
+      day: 1,
+      seasonIndex: 0,
+      year: 1,
+      hour: 6,
+      minute: 0,
+      timeOfDay: 'dawn',
+      season: 'spring',
+      weather: 'sunny',
+      weatherRemaining: 180,
+      temperature: 14
+    };
+  }
+
+  private blankTarget(): WorkTarget {
+    return { tx: 0, ty: 0, occupancy: null, facingTile: { tx: 0, ty: 0 }, inRange: false };
+  }
+
+  private blankSnapshot(): HUDStateSnapshot {
+    const state = this.state;
+    return {
+      clock: state?.clock ?? this.blankClock(),
+      gold: state?.player.gold ?? 0,
+      energy: state?.village.energy ?? { produced: 0, consumed: 0, stored: 0 },
+      water: { clean: 0, waste: 0, reservoir: 0, can: 0 },
+      eco: state?.eco ?? {
+        metrics: {
+          airQuality: 0,
+          waterQuality: 0,
+          soilHealth: 0,
+          forestCover: 0,
+          biodiversity: 0,
+          renewableShare: 0,
+          wasteRecycling: 0,
+          carbon: 0,
+          farmEfficiency: 0,
+          resourceCycle: 0
+        },
+        score: 0,
+        grade: 'D',
+        population: 0,
+        animals: 0,
+        buildings: 0,
+        forestTiles: 0
+      },
+      population: state?.population() ?? 0,
+      happiness: 50,
+      stamina: state?.player.stamina ?? PLAYER_MAX_STAMINA,
+      maxStamina: state?.player.maxStamina ?? PLAYER_MAX_STAMINA,
+      hunger: state?.player.hunger ?? 0,
+      thirst: state?.player.thirst ?? 0,
+      selectedTool: state?.player.selectedTool ?? ToolType.Hoe,
+      tools: state?.player.tools ?? [],
+      inventory: state?.player.inventory ?? [],
+      skills: state?.player.skills ?? ({} as never),
+      techPoints: state?.techPoints ?? 0,
+      unlockedTech: state ? [...state.unlockedTech] : [],
+      orders: state?.activeOrders ?? [],
+      contextHint: null,
+      buildMode: null,
+      paused: false,
+      lastSavedAt: 0
+    };
+  }
+
+  onEvent(handler: (event: string, payload: unknown) => void): void {
+    for (const event of [GameEvent.DayStarted, GameEvent.SeasonChanged, GameEvent.WeatherChanged, GameEvent.EcologyChanged]) {
+      bus.on(event, (payload?: unknown) => handler(event, payload));
+    }
+  }
+
+  dispose(): void {
+    bus.removeAllListeners();
+  }
+}
+
+export function createCore(): GameCore {
+  return new GameCore();
+}

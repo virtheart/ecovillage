@@ -1,0 +1,27 @@
+# 依赖
+node_modules/
+.pnpm-store/
+
+# 构建产物（镜像内重新生成）
+dist/
+build/
+.vite/
+
+# 本地密钥与临时文件：绝不进镜像层
+.env
+.env.*
+!.env.example
+*.log
+logs/
+.DS_Store
+Thumbs.db
+
+# 版本库与文档资产（不影响运行时）
+.git/
+.gitignore
+.idea/
+.vscode/
+
+# 生成中的素材与脚本自身的中间产物（manifest 与 prompts 需要进镜像？
+# 素材生成只在宿主 CLI 跑，浏览器不需要，故排除大目录）
+assets/generated/

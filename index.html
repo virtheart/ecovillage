@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- 移动优先：禁用缩放以规避双击缩放/触控延迟，safe-area 供刘海屏使用 -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#1b2a1f" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="description" content="EcoVillage — 从荒地建设一个可持续运转的生态村庄" />
+    <title>生态村 EcoVillage</title>
+  </head>
+  <body>
+    <div id="app">
+      <!-- Phaser 画布容器：ScaleManager.RESIZE 会把它撑满 -->
+      <div id="game-container"></div>
+
+      <!-- DOM HUD 层（移动优先触控；面板与提示全部在此，不进画布） -->
+      <div id="hud-root" aria-label="游戏界面">
+        <header class="hud hud-top">
+          <div class="hud-cluster hud-time" id="cluster-time"></div>
+          <div class="hud-cluster hud-stats" id="cluster-stats"></div>
+        </header>
+
+        <div class="hud hud-right" id="cluster-panels"></div>
+
+        <div class="hud hud-bottom" id="cluster-dock">
+          <div id="joystick-zone" class="joystick-zone" aria-hidden="true"></div>
+          <div id="toolbar" class="toolbar" role="toolbar" aria-label="工具栏"></div>
+          <div id="action-pad" class="action-pad"></div>
+        </div>
+
+        <div class="hud hud-modal" id="modal-root"></div>
+        <div class="hud hud-toast" id="toast-root" role="status" aria-live="polite"></div>
+      </div>
+
+      <!-- 启动/加载屏，Phaser boot 完成后移除 -->
+      <div id="boot-splash">
+        <div class="splash-title">生态村 EcoVillage</div>
+        <div class="splash-sub" id="splash-status">正在准备世界…</div>
+        <div class="splash-bar"><i id="splash-progress"></i></div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
