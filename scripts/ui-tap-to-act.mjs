@@ -6,6 +6,7 @@
  *         按钮文案修好后，过远仍然只回一句"先走近一点"，对触屏等于要操作两遍。
  * 场景二：点脚边的一棵树 —— 一次点击只许砍一斧，防止点选被两处监听器各响应一次。
  * 场景三：在摇杆热区里推一把 —— 这是手势不是点击，不该顺手干一件活。
+ * 场景四：建造模式下点一格 —— 一次点击只放一段路，别白吃一份材料。
  *
  * 三条合起来才盖住用户报的"点翻土没反应"：热区有 52vw×168px，正好压在拇指最
  * 够得着的地方，整块吞掉触点就等于点地面没反应；放开触点后又得确认摇杆没被误触。
@@ -276,5 +277,62 @@ if (typeof drag0 !== 'object') {
   console.log(dragOk ? 'PASS 推摇杆不会被当成点地' : 'FAIL 推摇杆时多做了动作，或根本没走');
 }
 
+// ---------------------------------------------------------------------------
+// 场景四：建造模式下一次点击只放一栋。
+// 放置走的是同一条 tapAt 通路，但落在 tryBuildAt 上，重复触发会白吃一份材料。
+// ---------------------------------------------------------------------------
+await ev(`const sc = window.__ecovillage.game.scene.getScene('MainScene'); sc.inputCtl.clearMoveTarget(); sc.joystickVector.set(0, 0); return 1;`);
+await sleep(400);
+const pad = jsonOr(await ev(`
+  const sc = window.__ecovillage.game.scene.getScene('MainScene');
+  const core = sc.core, st = core.state, world = core.view.world, cam = sc.cameras.main;
+  const PT = { tx: Math.floor(st.player.px / 32), ty: Math.floor((st.player.py - 12.8) / 32) };
+  const TX = PT.tx, TY = PT.ty + 2;
+  const t = world.getTile(TX, TY);
+  if (!t) return 'NONE';
+  for (const r of [...st.resources.values()]) if (r.tx === TX && r.ty === TY) st.removeResource(r.id);
+  for (const p of [...st.plants.values()]) if (p.tx === TX && p.ty === TY) st.removePlant(p.id);
+  t.terrainType = 'grass';
+  world.setOccupancy(TX, TY, null);
+  for (const [itemId, n] of [['grass', 12], ['stone', 8]]) {
+    const slot = st.player.inventory.find((x) => x.itemId === itemId);
+    if (slot) slot.count = n; else st.player.inventory.push({ itemId, count: n });
+  }
+  st.player.gold = Math.max(st.player.gold, 500);
+  core.setBuildMode('road_dirt');
+  const v = cam.worldView;
+  return JSON.stringify({
+    tx: TX, ty: TY,
+    sx: Math.round((TX * 32 + 16 - v.x) * cam.zoom),
+    sy: Math.round((TY * 32 + 16 - v.y) * cam.zoom),
+    grass: (st.player.inventory.find((x) => x.itemId === 'grass') || {}).count
+  });
+`));
+
+let buildOk = false;
+if (typeof pad !== 'object') {
+  console.log('FAIL 建造场景铺不出可放置的草地:', pad);
+} else {
+  await tap(pad.sx, pad.sy);
+  const res = jsonOr(await ev(`
+    const core = window.__ecovillage.game.scene.getScene('MainScene').core;
+    const road = [...core.state.buildings.values()].filter((b) => b.defId === 'road_dirt').length;
+    return JSON.stringify({
+      terrain: core.view.world.getTile(${pad.tx}, ${pad.ty}).terrainType,
+      roads: road,
+      grass: (core.state.player.inventory.find((x) => x.itemId === 'grass') || {}).count
+    });
+  `));
+  // 土路配方吃 grass×2：只放一次应该正好扣 2，扣 4 就是被双触发
+  const spent = pad.grass - res.grass;
+  buildOk = res.terrain === 'road' && res.roads === 1 && spent === 2;
+  console.log(`场景四：建造模式下点 ${pad.tx},${pad.ty} → 地形 ${res.terrain}，土路 ${res.roads} 段，耗草 ${spent}`);
+  console.log(buildOk ? 'PASS 一次点击只放一段路' : 'FAIL 放置次数或耗料不对（可能被双触发）');
+  await ev(`const c=window.__ecovillage.game.scene.getScene('MainScene').core;c.setBuildMode(null);`);
+}
+
 chrome.kill();
-process.exit(arrived && single && dragOk ? 0 : 1);
+process.exit(arrived && single && dragOk && buildOk ? 0 : 1);
+
+chrome.kill();
+process.exit(arrived && single && dragOk && buildOk ? 0 : 1);
