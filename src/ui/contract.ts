@@ -7,6 +7,9 @@ import type {
   ToolType
 } from '../game/types';
 
+// 面板层需要引用这些基础数据类型，这里转出，避免 UI 直接 import 游戏内部模块
+export type { EcoReport, ItemStack, SkillType, ToolType } from '../game/types';
+
 /**
  * HUD 与游戏核心之间的唯一接口。UI agent 只依赖本文件，不得 import 任何 System 类；
  * 游戏核心只通过本契约驱动界面。这样 DOM 层与 Phaser 层可独立演进。
@@ -54,6 +57,68 @@ export interface TechOption {
   description: string;
 }
 
+/** 畜舍里的一只动物（§14 状态必须可见，不能只是一个数字） */
+export interface OwnedAnimalView {
+  id: string;
+  animalId: string;
+  name: string;
+  stage: string;
+  health: number;
+  hunger: number;
+  mood: number;
+  /** 距下次产出天数 */
+  produceIn: number;
+  alive: boolean;
+}
+
+/** 可购买的活体动物 + 它需要哪种畜舍（没有畜舍时明确给出原因） */
+export interface AnimalOption {
+  animalId: string;
+  name: string;
+  price: number;
+  description: string;
+  productLabel: string;
+  affordable: boolean;
+  /** 已建好且未满的畜舍；null 表示无处可放 */
+  homeBuildingId: string | null;
+  homeLabel: string | null;
+  canBuy: boolean;
+  reason?: string;
+}
+
+export interface BuildingInfoView {
+  id: string;
+  defId: string;
+  name: string;
+  description: string;
+  level: number;
+  powered: boolean;
+  needsPower: boolean;
+  energyUse: number;
+  waterUse: number;
+  workers: number;
+  animals: OwnedAnimalView[];
+  stock: { itemId: string; label: string; count: number }[];
+  upgradeCost: { label: string; have: number; need: number }[];
+  canUpgrade: boolean;
+  refund: { label: string; count: number }[];
+  capacityLabel: string | null;
+  /** 畜舍清洁度 0..1，1 = 干净（§14 粪便堆积会掉健康） */
+  cleanliness: number | null;
+  /** 可以往这个建筑里补的饲料候选 */
+  feedOptions: { itemId: string; label: string; owned: number }[];
+}
+
+/** 商店货架（§28）：种子、工具、材料、活畜补货 */
+export interface ShopItemOption {
+  itemId: string;
+  name: string;
+  category: string;
+  price: number;
+  affordable: boolean;
+  owned: number;
+}
+
 export interface HUDStateSnapshot {
   clock: ClockState;
   gold: number;
@@ -74,6 +139,17 @@ export interface HUDStateSnapshot {
   techPoints: number;
   unlockedTech: string[];
   orders: ActiveOrder[];
+  /** 玩家当前目标地块：UI 需要坐标才能直接调用 fishAt / 建造确认 */
+  target: {
+    tx: number;
+    ty: number;
+    terrain: string | null;
+    /** 该格是否为可钓水域（§16） */
+    water: boolean;
+    inRange: boolean;
+    /** 目标上挂着的实体类型 */
+    occupancy: 'plant' | 'building' | 'resource' | null;
+  } | null;
   /** 玩家当前所站 tile 的上下文提示，例如 "橡树 · 需要斧头" */
   contextHint: string | null;
   buildMode: string | null;
@@ -97,6 +173,25 @@ export interface HUDHost {
   research(techId: string): void;
   /** 等待生长：推进 N 个游戏日（移动端刚需，PC 上也可用） */
   fastForward?(days: number): void;
+  /** 畜牧：在商店买活体动物并入住指定畜舍 */
+  buyAnimal(animalId: string, homeBuildingId: string | null): void;
+  /** 畜牧：卖出/屠宰一只 */
+  sellAnimal(animalId: string): void;
+  /** 畜牧：清理畜舍（粪便→堆肥，§20） */
+  cleanCoop(buildingId: string): void;
+  /** 畜牧：给畜舍补饲料 */
+  feedCoop(buildingId: string, itemId: string, count: number): void;
+  /** 建筑：升级 / 拆除 */
+  upgradeBuilding(buildingId: string): void;
+  removeBuilding(buildingId: string): void;
+  /** 商店购买（§28 玩家也可买入种子/工具/材料） */
+  buyItem(itemId: string, count: number): void;
+  /** 钓鱼（§16）：在选中水域用鱼竿 */
+  fishAt(tx: number, ty: number): void;
+  /** 从任意储物/生产建筑把成品取回背包 */
+  collectOutput(buildingId: string): void;
+  /** 把背包物品存进仓库建筑 */
+  storeItem(buildingId: string, itemId: string, count: number): void;
   save(): void;
   load(): void;
   newGame(): void;
@@ -105,6 +200,12 @@ export interface HUDHost {
   listBuildOptions(): BuildOption[];
   listCraftOptions(): CraftOption[];
   listTechOptions(): TechOption[];
+  listAnimalOptions(): AnimalOption[];
+  listShopOptions(): ShopItemOption[];
+  /** 玩家当前站在哪栋建筑旁就返回它的信息（用于建筑详情面板） */
+  nearbyBuildingInfo(): BuildingInfoView | null;
+  /** 全部畜舍（畜牧面板要能远程查看/喂食，不能只靠走到跟前） */
+  listLivestockBuildings(): BuildingInfoView[];
 }
 
 export type ToastKind = 'info' | 'good' | 'warn' | 'bad';

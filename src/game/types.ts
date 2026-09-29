@@ -345,8 +345,24 @@ export interface BuildingDefinition {
   energyConsumption: number;
   waterConsumption: number;
   workersRequired: number;
-  /** 可容纳的动物 id 与上限（畜舍） */
+  /**
+   * 畜舍"主物种"容量（§14）。保留作旧字段与旧存档别名：
+   * 多物种畜舍请额外声明 animalSpecies，读取方一律走 housingSlots()。
+   */
   animalCapacity?: { animalId: string; max: number };
+  /**
+   * 多物种畜舍容量表（§14 鸭+鹅 / 羊+山羊混养）。与 animalCapacity 合并去重后
+   * 才是完整容量；同一 animalId 在两处都出现时取较大的 max。
+   */
+  animalSpecies?: { animalId: string; max: number }[];
+  /**
+   * §24 道路：建成后把 footprint 每个 tile 的 terrainType 改写为该地形。
+   * roadAt() 读的正是 terrainType（不是 occupancy），所以道路必须改地形才会生效；
+   * 道路建筑不写 occupancy，否则 isWalkable() 会把路面判为不可通行。
+   */
+  roadTerrain?: TerrainType;
+  /** 需要邻水才能建造（§16 鱼塘 / §14 鸭鹅喜水）：footprint 半径内有水/河/湖/湿地 */
+  requiresWaterAdjacency?: boolean;
   /** 居民容量（住宅） */
   residentCapacity?: number;
   /** 仓库容量（槽位数） */
@@ -362,6 +378,31 @@ export interface BuildingDefinition {
   /** 建造后玩家可交互（打开面板 / 出售） */
   interactive?: boolean;
   description: string;
+}
+
+/**
+ * 畜舍容量读取约定（§14 多物种畜舍）。
+ *
+ * animalCapacity 是"主物种"别名（旧字段，兼容既有存档与调用方），
+ * animalSpecies 是扩展表；真实容量 = 两者并集，同一 animalId 取较大的 max。
+ * 所有读取方（findCoopFor / AnimalSystem.buy / 自动收集 / UI 容量显示）
+ * 必须走 housingSlots(def)，不要再直接读 def.animalCapacity。
+ * 等级加成与逐物种占用统计见 entities/Building.ts 的 speciesCapacityOf()。
+ */
+export function housingSlots(def: BuildingDefinition): { animalId: string; max: number }[] {
+  const merged = new Map<string, number>();
+  const put = (animalId: string | undefined, max: number | undefined): void => {
+    if (!animalId || !max || max <= 0) return;
+    merged.set(animalId, Math.max(merged.get(animalId) ?? 0, max));
+  };
+  put(def.animalCapacity?.animalId, def.animalCapacity?.max);
+  for (const slot of def.animalSpecies ?? []) put(slot.animalId, slot.max);
+  return [...merged.entries()].map(([animalId, max]) => ({ animalId, max }));
+}
+
+/** 该建筑是否为畜舍（有任意一种可容纳动物） */
+export function isHousingBuilding(def: BuildingDefinition): boolean {
+  return housingSlots(def).length > 0;
 }
 
 export interface BuildingInstance {

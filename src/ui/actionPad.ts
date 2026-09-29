@@ -13,6 +13,14 @@ import { TOOL_VERB, h, icon, iconSpan, setText } from './render';
 const REPEAT_DELAY_MS = 320;
 const REPEAT_INTERVAL_MS = 240;
 
+/** §16 钓鱼语境：由 HUD 从快照判定（工具 = 鱼竿 且 目标是水域） */
+export interface FishingContext {
+  active: boolean;
+  /** 目标水域格坐标；契约尚未暴露目标地块时为 null，此时用"点水面下竿"兜底 */
+  tx: number | null;
+  ty: number | null;
+}
+
 export interface ActionPadState {
   contextHint: string | null;
   selectedTool: ToolType;
@@ -20,6 +28,9 @@ export interface ActionPadState {
   buildLabel: string | null;
   /** 面板打开 / 未 mount 时禁用交互 */
   blocked: boolean;
+  fishing: FishingContext;
+  /** 玩家脚下的建筑名（出现 ⓘ 详情键，§23 升级 / 拆除 / 畜群入口） */
+  buildingNearby: string | null;
 }
 
 export interface ActionPadDeps {
@@ -27,6 +38,8 @@ export interface ActionPadDeps {
   gameContainer: HTMLElement | null;
   onConfirmBuild(): void;
   onCancelBuild(): void;
+  onFish(tx: number, ty: number): void;
+  onOpenBuilding(): void;
   isBlocked(): boolean;
 }
 
@@ -47,13 +60,19 @@ export function createActionPad(pad: HTMLElement, deps: ActionPadDeps): ActionPa
     { class: 'act-side hide', type: 'button', 'aria-label': '取消建造' },
     iconSpan('close', 22)
   );
-  const row = h('div', { class: 'act-row' }, cancelBtn, main);
+  const infoBtn = h(
+    'button',
+    { class: 'act-side act-side--info hide', type: 'button', 'aria-label': '查看脚下设施' },
+    iconSpan('info', 22)
+  );
+  const row = h('div', { class: 'act-row' }, cancelBtn, infoBtn, main);
   pad.appendChild(chip);
   pad.appendChild(row);
 
   let repeatTimer = 0;
   let holdTimer = 0;
   let building = false;
+  let fishing: FishingContext = { active: false, tx: null, ty: null };
   let lastGlyphKey = '';
   let lastHint: string | null = null;
 
@@ -61,6 +80,10 @@ export function createActionPad(pad: HTMLElement, deps: ActionPadDeps): ActionPa
     if (deps.isBlocked()) return;
     if (building) {
       deps.onConfirmBuild();
+      return;
+    }
+    if (fishing.active && fishing.tx !== null && fishing.ty !== null) {
+      deps.onFish(fishing.tx, fishing.ty);
       return;
     }
     deps.sink.pressAction();
@@ -77,7 +100,8 @@ export function createActionPad(pad: HTMLElement, deps: ActionPadDeps): ActionPa
     event.preventDefault();
     if (deps.isBlocked()) return;
     fire();
-    if (building) return;
+    // 建造与钓鱼都不做连发：钓鱼每次下竿都要结算水域鱼群（§16 过度捕捞）
+    if (building || (fishing.active && fishing.tx !== null)) return;
     holdTimer = window.setTimeout(() => {
       repeatTimer = window.setInterval(() => {
         if (deps.isBlocked()) stopRepeat();
@@ -97,6 +121,12 @@ export function createActionPad(pad: HTMLElement, deps: ActionPadDeps): ActionPa
     deps.onCancelBuild();
   };
 
+  const onInfo = (event: Event): void => {
+    event.preventDefault();
+    event.stopPropagation();
+    deps.onOpenBuilding();
+  };
+
   main.addEventListener('pointerdown', onMainDown);
   main.addEventListener('pointerup', onMainUp);
   main.addEventListener('pointercancel', onMainUp);
@@ -104,6 +134,7 @@ export function createActionPad(pad: HTMLElement, deps: ActionPadDeps): ActionPa
   // 触屏上的 pointer 事件已覆盖 click 语义；桌面保底：click 再触发一次会被 down 抑制
   main.addEventListener('click', (event: Event) => event.preventDefault());
   cancelBtn.addEventListener('click', onCancel);
+  infoBtn.addEventListener('click', onInfo);
 
   // --- 点地面寻路 / 交互 ------------------------------------------------------
 
@@ -145,8 +176,12 @@ export function createActionPad(pad: HTMLElement, deps: ActionPadDeps): ActionPa
 
   const update = (state: ActionPadState): void => {
     building = state.buildMode !== null;
+    fishing = state.fishing;
     main.classList.toggle('build', building);
+    main.classList.toggle('fishing', fishing.active && !building);
     cancelBtn.classList.toggle('hide', !building);
+    infoBtn.classList.toggle('hide', building || state.buildingNearby === null);
+    if (state.buildingNearby !== null) infoBtn.setAttribute('aria-label', `查看 ${state.buildingNearby}`);
     main.setAttribute('aria-disabled', state.blocked ? 'true' : 'false');
     main.style.opacity = state.blocked ? '0.55' : '';
 
@@ -161,17 +196,22 @@ export function createActionPad(pad: HTMLElement, deps: ActionPadDeps): ActionPa
       chip.classList.remove('hide');
       lastHint = text;
     } else {
-      const verb = TOOL_VERB[state.selectedTool] ?? '动作';
+      const verb = fishing.active ? '钓鱼' : (TOOL_VERB[state.selectedTool] ?? '动作');
       setText(label, verb);
-      if (lastGlyphKey !== state.selectedTool) {
-        lastGlyphKey = state.selectedTool;
-        glyphHost.replaceChildren(icon(state.selectedTool, 26));
+      if (lastGlyphKey !== (fishing.active ? 'fish' : state.selectedTool)) {
+        lastGlyphKey = fishing.active ? 'fish' : state.selectedTool;
+        glyphHost.replaceChildren(icon(fishing.active ? 'fish' : state.selectedTool, 26));
       }
-      const hint = state.contextHint;
-      if (hint !== lastHint) {
-        lastHint = hint;
-        if (hint) {
-          setText(chip, hint);
+      // 钓鱼语境优先占提示位：移动端需要知道"这一竿下在哪、能不能下"
+      const text = fishing.active
+        ? fishing.tx !== null && fishing.ty !== null
+          ? `水域 ${fishing.tx},${fishing.ty} · 按下竿`
+          : '对准水域 · 点水面下竿'
+        : state.contextHint;
+      if (text !== lastHint) {
+        lastHint = text;
+        if (text) {
+          setText(chip, text);
           chip.classList.remove('hide');
         } else {
           chip.classList.add('hide');
@@ -187,6 +227,7 @@ export function createActionPad(pad: HTMLElement, deps: ActionPadDeps): ActionPa
     main.removeEventListener('pointercancel', onMainUp);
     main.removeEventListener('pointerleave', onMainUp);
     cancelBtn.removeEventListener('click', onCancel);
+    infoBtn.removeEventListener('click', onInfo);
     if (container) {
       container.removeEventListener('touchstart', onTapStart);
       container.removeEventListener('touchend', onTapEnd);

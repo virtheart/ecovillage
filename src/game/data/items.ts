@@ -134,6 +134,7 @@ export const ITEMS: Record<string, ItemDefinition> = {
   // 畜产品（§14 §15）
   // -------------------------------------------------------------------------
   egg: { id: 'egg', name: '鸡蛋', category: 'animalProduct', basePrice: 4, stackSize: 99, feedValue: 0.5, icon: animalIcon('chicken') },
+  duck_egg: { id: 'duck_egg', name: '鸭蛋', category: 'animalProduct', basePrice: 6, stackSize: 99, feedValue: 0.5, icon: animalIcon('duck') },
   milk: { id: 'milk', name: '牛奶', category: 'animalProduct', basePrice: 8, stackSize: 99, icon: animalIcon('cow') },
   wool: { id: 'wool', name: '羊毛', category: 'animalProduct', basePrice: 10, stackSize: 99, icon: animalIcon('sheep') },
   honey: { id: 'honey', name: '蜂蜜', category: 'animalProduct', basePrice: 20, stackSize: 99, icon: animalIcon('bee') },

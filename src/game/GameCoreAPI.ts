@@ -1,4 +1,11 @@
-import type { HUDHost, HUDStateSnapshot, ToastKind } from '../ui/contract';
+import type {
+  AnimalOption,
+  BuildingInfoView,
+  HUDStateSnapshot,
+  HUDHost,
+  ShopItemOption,
+  ToastKind
+} from '../ui/contract';
 import type { WorkTarget } from './engine/TargetSelector';
 import type { GameState } from './state/GameState';
 import type { World } from './world/World';
@@ -79,6 +86,20 @@ export interface GameCoreAPI {
   acceptOrder(orderId: string): WorkOutcome;
   deliverOrder(orderId: string): WorkOutcome;
   research(techId: string): WorkOutcome;
+  buyAnimal(animalId: string, homeBuildingId: string | null): WorkOutcome;
+  sellAnimal(animalId: string): WorkOutcome;
+  cleanCoop(buildingId: string): WorkOutcome;
+  feedCoop(buildingId: string, itemId: string, count: number): WorkOutcome;
+  upgradeBuilding(buildingId: string): WorkOutcome;
+  removeBuilding(buildingId: string): WorkOutcome;
+  buyItem(itemId: string, count: number): WorkOutcome;
+  fishAt(tx: number, ty: number): WorkOutcome;
+  storeItem(buildingId: string, itemId: string, count: number): WorkOutcome;
+  collectOutput(buildingId: string): WorkOutcome;
+  animalOptions(): AnimalOption[];
+  shopOptions(): ShopItemOption[];
+  nearbyBuildingInfo(): BuildingInfoView | null;
+  listLivestockBuildings(): BuildingInfoView[];
   /** 移动端等待生长：推进 days 个游戏日并汇总发生了什么 */
   fastForward(days: number): WorkOutcome;
   snapshot(): HUDStateSnapshot;

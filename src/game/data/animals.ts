@@ -6,7 +6,7 @@
  * 生态闭环（§20）：dailyFeed 由作物 feedValue（小麦1.0/玉米1.4/三叶草1.1/干草0.6）抵扣，
  * dailyManure 进入 compost_bin（manure×2 → compost×1，对应 MANURE_TO_COMPOST_RATIO 0.5），
  * 堆肥回田提升产量，形成 作物→饲料→动物→粪便→堆肥→农田 循环。
- * 数量上限由 spacePerAnimal + 畜舍 animalCapacity + dailyFeed 三重约束（§15）。
+ * 数量上限由 spacePerAnimal + 畜舍容量（types.housingSlots，支持多物种）+ dailyFeed 三重约束（§15）。
  * frames 固定 4（idle0/idle1/walk/eat）。
  */
 
@@ -24,7 +24,7 @@ export const ANIMALS: Record<string, AnimalDefinition> = {
   duck: {
     id: 'duck', name: '鸭', class: 'poultry',
     dailyFeed: 0.8, matureDays: 6, lifespan: 800, produceEveryDays: 3,
-    product: { type: 'egg', itemId: 'egg', count: 1 },
+    product: { type: 'egg', itemId: 'duck_egg', count: 1 },
     dailyManure: 0.5, spacePerAnimal: 3, basePrice: 55,
     breedGestationDays: 4, speed: 45, frames: 4
   },

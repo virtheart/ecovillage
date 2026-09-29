@@ -1491,6 +1491,341 @@ function stamp(ctx: CanvasRenderingContext2D, w: number, h: number, frame: numbe
   line(ctx, cx - frameW * 0.5, topY + groundY * 0.12, cx + frameW * 0.5, topY + groundY * 0.2, alpha(Materials.metalDark, 0.35), 1);
 }
 
+/* ------------------------------------------------- 第二阶段：多物种畜舍 / 冶铁 / 道路 */
+
+/** 水禽：椭圆身 + 头 + 喙，尺寸由 s 缩放（与 animal_duck 同一形状语言） */
+function waterfowl(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  s: number,
+  coat: string
+): void {
+  ellipse(ctx, x, y, 4.4 * s, 3 * s, coat, alpha('#8f7a55', 0.45), 0.7);
+  ellipse(ctx, x - 2.6 * s, y - 1.4 * s, 2 * s, 1.3 * s, alpha(shade(coat, 0.35), 0.8));
+  circle(ctx, x + 3.5 * s, y - 2.7 * s, 1.8 * s, coat);
+  circle(ctx, x + 4.3 * s, y - 3 * s, 0.45 * s, Feather.ink);
+  line(ctx, x + 5 * s, y - 2.6 * s, x + 6.8 * s, y - 2.2 * s, Feather.beak, 1.4 * s);
+}
+
+/** 鸭塘（§14）：左侧茅草禽棚 + 右侧浅水塘，鸭与鹅共用，必须临水 */
+function duckPond(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const cx = w * 0.5;
+  const groundY = h - 2;
+  groundShadow(ctx, cx, groundY, w * 0.44, h * 0.05, 0.22);
+
+  const pondX = w * 0.68;
+  const pondY = groundY - h * 0.14;
+  const pondRx = w * 0.27;
+  const pondRy = h * 0.17;
+  ellipse(ctx, pondX, pondY, pondRx + 3, pondRy + 2.4, mix(PAL.soil, Terrain.roadDirtDark, 0.4));
+  ctx.beginPath();
+  ctx.ellipse(pondX, pondY, pondRx, pondRy, 0, 0, TAU);
+  ctx.fillStyle = PAL.waterDark;
+  ctx.fill();
+  ctx.save();
+  ctx.clip();
+  const g = ctx.createLinearGradient(pondX, pondY - pondRy, pondX, pondY + pondRy);
+  g.addColorStop(0, alpha(PAL.water, 0.9));
+  g.addColorStop(1, alpha(mix(PAL.waterDark, '#0e2c3d', 0.5), 0.95));
+  ctx.fillStyle = g;
+  ctx.fillRect(pondX - pondRx, pondY - pondRy, pondRx * 2, pondRy * 2);
+  const rng = makeRng(seedFrom('duckPond'));
+  for (let i = 0; i < 6; i++) {
+    const sx = pondX + rng.range(-pondRx * 0.75, pondRx * 0.5);
+    const sy = pondY + rng.range(-pondRy * 0.5, pondRy * 0.55);
+    line(ctx, sx, sy, sx + rng.range(3, 7), sy, alpha(PAL.waterLight, 0.5), 0.9);
+  }
+  ctx.restore();
+  ellipse(ctx, pondX, pondY, pondRx, pondRy, alpha('#000000', 0), alpha(Terrain.stoneTileDark, 0.7), 1.6);
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * TAU;
+    fillBlob(ctx, pondX + Math.cos(a) * pondRx, pondY + Math.sin(a) * pondRy, 3, 2, i % 2 ? Materials.stone : Materials.stoneLight, i * 5, 0.3);
+  }
+  for (let i = 0; i < 3; i++) {
+    const rx = pondX - pondRx * 0.7 + i * pondRx * 0.3;
+    leafShape(ctx, rx, pondY - pondRy * 1.1, 7, 1.5, -Math.PI / 2 + (i % 2 ? 0.3 : -0.3), PAL.cropLeafDark);
+  }
+  waterfowl(ctx, pondX + pondRx * 0.1, pondY - pondRy * 0.15, 1, mix(Feather.cream, Feather.white, 0.3));
+  waterfowl(ctx, pondX - pondRx * 0.35, pondY + pondRy * 0.3, 0.85, mix(Feather.cream, Feather.white, 0.3));
+
+  const shed: Shell = {
+    cx: w * 0.2,
+    groundY,
+    wallW: w * 0.3,
+    wallH: h * 0.26,
+    wall: Materials.plank,
+    roof: Materials.roofStraw,
+    rise: h * 0.15,
+    seed: seedFrom('duckPond-shed'),
+    style: 'straw'
+  };
+  wallTexture(ctx, shed.cx - shed.wallW / 2, groundY - shed.wallH, shed.wallW, shed.wallH, shed.wall, shed.seed);
+  strawRoof(ctx, shed);
+  fillRectRound(ctx, shed.cx - shed.wallW * 0.16, groundY - shed.wallH * 0.58, shed.wallW * 0.32, shed.wallH * 0.58, 1.5, shade(shed.wall, -0.34), alpha('#1d130a', 0.7), 0.8);
+  fenceRun(ctx, w * 0.04, groundY - 1, w * 0.34, h * 0.13, 3);
+  waterfowl(ctx, w * 0.36, groundY - h * 0.08, 1.15, mix(Feather.white, Feather.grey, 0.18));
+  for (const dir of [-1, 1]) {
+    fillRectRound(ctx, w * 0.05 + (dir < 0 ? 0 : w * 0.3), groundY - h * 0.3, 2.6, h * 0.28, 1, Materials.plank, alpha(Materials.plankDark, 0.9), 0.8);
+  }
+}
+
+/** 羊圈（§14）：三面围栏 + 敞篷羊棚 + 草垛，羊与山羊混养 */
+function sheepPen(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const cx = w * 0.5;
+  const groundY = h - 2;
+  groundShadow(ctx, cx, groundY, w * 0.44, h * 0.055, 0.22);
+  ctx.beginPath();
+  ctx.ellipse(cx, groundY - h * 0.16, w * 0.44, h * 0.2, 0, 0, TAU);
+  ctx.fillStyle = alpha(mix(PAL.soil, Terrain.roadDirt, 0.55), 0.95);
+  ctx.fill();
+  const rng = makeRng(seedFrom('sheepPen'));
+  for (let i = 0; i < 14; i++) {
+    circle(ctx, cx + rng.range(-w * 0.4, w * 0.4), groundY - h * 0.16 + rng.range(-h * 0.14, h * 0.14), rng.range(0.6, 1.3), alpha(Terrain.roadDirtDark, 0.4));
+  }
+
+  // 敞篷羊棚：双柱 + 单坡茅草顶
+  const roofShell: Shell = {
+    cx: cx + w * 0.2,
+    groundY: groundY - h * 0.34,
+    wallW: w * 0.34,
+    wallH: 0,
+    wall: Materials.plank,
+    roof: Materials.roofStraw,
+    rise: h * 0.16,
+    seed: seedFrom('sheepPen-roof'),
+    style: 'shed'
+  };
+  for (const dir of [-1, 1]) {
+    fillRectRound(ctx, roofShell.cx + dir * roofShell.wallW * 0.46 - 1.8, roofShell.groundY, 3.6, h * 0.34, 1, Materials.bark, alpha(Materials.barkDark, 0.9), 0.8);
+  }
+  shedRoof(ctx, roofShell);
+  wallTexture(ctx, cx + w * 0.06, groundY - h * 0.2, w * 0.28, h * 0.05, Materials.plankDark, seedFrom('sheepPen-manger'));
+
+  // 羊：卷毛一团 + 深色头腿（与 animal_sheep 同色）
+  const wool = mix(Feather.white, '#e8e2d4', 0.5);
+  const sheepAt = (x: number, y: number, s: number) => {
+    ellipse(ctx, x, y, 6.4 * s, 4.4 * s, shade(wool, -0.1), alpha('#6d6455', 0.45), 0.7);
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * TAU;
+      circle(ctx, x + Math.cos(a) * 5 * s, y + Math.sin(a) * 3.2 * s, 2 * s, shade(wool, i % 2 ? 0.22 : -0.14));
+    }
+    for (const dir of [-1, 1]) line(ctx, x + dir * 3 * s, y + 3 * s, x + dir * 3 * s, y + 6.4 * s, Feather.greyDark, 1.4 * s);
+    ellipse(ctx, x + 6 * s, y - 1.4 * s, 2.4 * s, 2 * s, Feather.brownDark);
+    circle(ctx, x + 6.9 * s, y - 2 * s, 0.5 * s, '#f2ede1');
+  };
+  sheepAt(cx - w * 0.24, groundY - h * 0.14, 1);
+  sheepAt(cx - w * 0.06, groundY - h * 0.26, 0.82);
+  hayBale(ctx, cx + w * 0.3, groundY - h * 0.1, 6, seedFrom('sheepPen-hay'));
+  fenceRun(ctx, cx - w * 0.45, groundY - 1, w * 0.9, h * 0.15, 6);
+  fenceRun(ctx, cx - w * 0.42, groundY - h * 0.4, w * 0.5, h * 0.12, 3);
+  signPost(ctx, cx + w * 0.46, groundY - h * 0.04, 'leaf');
+}
+
+/** 猪圈（§14）：泥浆坑 + 木板棚，粪量最大，是堆肥工业原料 */
+function pigsty(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const cx = w * 0.5;
+  const groundY = h - 2;
+  groundShadow(ctx, cx, groundY, w * 0.42, h * 0.06, 0.24);
+  // 泥浆浴坑
+  ctx.beginPath();
+  ctx.ellipse(cx + w * 0.1, groundY - h * 0.12, w * 0.3, h * 0.13, 0, 0, TAU);
+  ctx.fillStyle = mix(PAL.soil, Terrain.wetlandMudDark, 0.45);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(cx + w * 0.1, groundY - h * 0.13, w * 0.24, h * 0.09, 0, 0, TAU);
+  ctx.fillStyle = alpha(Terrain.wetlandMud, 0.75);
+  ctx.fill();
+  const rng = makeRng(seedFrom('pigsty'));
+  for (let i = 0; i < 8; i++) {
+    circle(ctx, cx + w * 0.1 + rng.range(-w * 0.26, w * 0.26), groundY - h * 0.12 + rng.range(-h * 0.1, h * 0.1), rng.range(0.5, 1.2), alpha(Terrain.wetlandMudDark, 0.6));
+  }
+
+  const shell: Shell = {
+    cx: cx - w * 0.24,
+    groundY,
+    wallW: w * 0.4,
+    wallH: h * 0.3,
+    wall: Materials.plankDark,
+    roof: Materials.roofStrawDark,
+    rise: h * 0.16,
+    seed: seedFrom('pigsty-shed'),
+    style: 'shed'
+  };
+  wallTexture(ctx, shell.cx - shell.wallW / 2, groundY - shell.wallH, shell.wallW, shell.wallH, shell.wall, shell.seed);
+  shedRoof(ctx, shell);
+  fillRectRound(ctx, shell.cx - shell.wallW * 0.2, groundY - shell.wallH * 0.62, shell.wallW * 0.4, shell.wallH * 0.62, 3, alpha('#1b120a', 0.85));
+
+  // 猪：粉胖身 + 卷尾（与 animal_pig 同色）
+  const pigAt = (x: number, y: number, s: number) => {
+    ellipse(ctx, x, y, 7 * s, 4.6 * s, Feather.rose, alpha(Feather.roseDark, 0.6), 0.8);
+    ellipse(ctx, x - 1 * s, y + 1.4 * s, 5 * s, 2.4 * s, alpha(shade(Feather.rose, -0.16), 0.8));
+    ellipse(ctx, x + 6.2 * s, y - 1.6 * s, 3 * s, 2.7 * s, Feather.rose, alpha(Feather.roseDark, 0.5), 0.7);
+    ellipse(ctx, x + 8.4 * s, y - 1.2 * s, 1.5 * s, 1.1 * s, Feather.roseDark);
+    circle(ctx, x + 6.6 * s, y - 2.6 * s, 0.5 * s, Feather.ink);
+    ctx.beginPath();
+    ctx.moveTo(x - 7 * s, y - 1.4 * s);
+    ctx.quadraticCurveTo(x - 9.4 * s, y - 3.4 * s, x - 7.6 * s, y - 0.4 * s);
+    ctx.strokeStyle = Feather.roseDark;
+    ctx.lineWidth = 1.3 * s;
+    ctx.stroke();
+    for (const dir of [-1, 1]) line(ctx, x + dir * 3.4 * s, y + 3.4 * s, x + dir * 3.4 * s, y + 6.2 * s, Feather.roseDark, 1.5 * s);
+  };
+  pigAt(cx + w * 0.12, groundY - h * 0.16, 1);
+  pigAt(cx - w * 0.02, groundY - h * 0.34, 0.78);
+  for (const dir of [-1, 1]) {
+    fillRectRound(ctx, cx + dir * w * 0.44 - 1.6, groundY - h * 0.42, 3.2, h * 0.4, 1, Materials.plank, alpha(Materials.plankDark, 0.9), 0.8);
+  }
+  fenceRun(ctx, cx - w * 0.46, groundY - 1, w * 0.92, h * 0.14, 5);
+  fillRectRound(ctx, cx + w * 0.28, groundY - h * 0.14, w * 0.16, 4.4, 1.2, Materials.metal, alpha(Materials.metalDark, 0.9), 0.9);
+}
+
+/** 锻炉（§21 木炭 / §37 基础冶铁）：石砌炉体 + 火口 + 铁砧 + 烟肉 */
+function smithy(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const cx = w * 0.5;
+  const groundY = h - 2;
+  groundShadow(ctx, cx, groundY, w * 0.42, h * 0.06, 0.26);
+  // 炉台
+  stoneWall(ctx, cx - w * 0.34, groundY - h * 0.34, w * 0.46, h * 0.32, seedFrom('smithy-hearth'));
+  // 炉膛口与炭火
+  const mouthX = cx - w * 0.11;
+  const mouthY = groundY - h * 0.16;
+  fillRectRound(ctx, mouthX - w * 0.1, mouthY - h * 0.12, w * 0.2, h * 0.16, 3, alpha('#1b120a', 0.95));
+  const g = ctx.createLinearGradient(mouthX, mouthY - h * 0.12, mouthX, mouthY + h * 0.04);
+  g.addColorStop(0, alpha(Materials.fruitYellow, 0.95));
+  g.addColorStop(0.6, alpha(Materials.carrotOrange, 0.9));
+  g.addColorStop(1, alpha(Materials.roofTileDark, 0.9));
+  ctx.save();
+  rectPath(ctx, mouthX - w * 0.086, mouthY - h * 0.1, w * 0.172, h * 0.13, 2.4);
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.restore();
+  const rng = makeRng(seedFrom('smithy-fire'));
+  for (let i = 0; i < 7; i++) {
+    const fx = mouthX + rng.range(-w * 0.07, w * 0.07);
+    const fh = rng.range(h * 0.05, h * 0.11);
+    ctx.beginPath();
+    ctx.moveTo(fx - 1.8, mouthY + h * 0.02);
+    ctx.quadraticCurveTo(fx, mouthY - fh, fx + 1.8, mouthY + h * 0.02);
+    ctx.closePath();
+    ctx.fillStyle = alpha(rng.next() > 0.5 ? Materials.honey : Materials.fruitRed, 0.7);
+    ctx.fill();
+  }
+  // 烟囱 + 烟
+  chimney(ctx, cx - w * 0.3, groundY - h * 0.52, w * 0.09, h * 0.2, seedFrom('smithy-stack'));
+  for (let i = 0; i < 3; i++) {
+    circle(ctx, cx - w * 0.26 + i * 3, groundY - h * 0.6 - i * h * 0.1, 2.2 + i, alpha('#cfd6d8', 0.28 - i * 0.06));
+  }
+  // 斜顶棚
+  const roofShell: Shell = {
+    cx,
+    groundY: groundY - h * 0.46,
+    wallW: w * 0.78,
+    wallH: 0,
+    wall: Materials.plank,
+    roof: Materials.roofTileDark,
+    rise: h * 0.14,
+    seed: seedFrom('smithy-roof'),
+    style: 'shed'
+  };
+  for (const dir of [-1, 1]) {
+    fillRectRound(ctx, cx + dir * w * 0.36 - 2, groundY - h * 0.46, 4, h * 0.44, 1.2, Materials.bark, alpha(Materials.barkDark, 0.9), 0.8);
+  }
+  shedRoof(ctx, roofShell);
+  // 铁砧与胚料
+  fillRectRound(ctx, cx + w * 0.16, groundY - h * 0.16, w * 0.2, h * 0.06, 1.4, Materials.metal, alpha(Materials.metalDark, 0.9), 0.9);
+  fillRectRound(ctx, cx + w * 0.22, groundY - h * 0.1, w * 0.08, h * 0.08, 1, Materials.metalDark);
+  fillRectRound(ctx, cx + w * 0.14, groundY - h * 0.2, w * 0.1, 3.2, 1, alpha(Materials.fruitYellow, 0.9));
+  line(ctx, cx + w * 0.02, groundY - h * 0.24, cx + w * 0.14, groundY - h * 0.19, Materials.barkDark, 1.6);
+  // 原料堆：铁矿石 + 木炭
+  for (let i = 0; i < 4; i++) {
+    fillBlob(ctx, cx + w * 0.3 + rng.range(-4, 6), groundY - h * 0.03 - (i % 2) * 3, 3.4, 2.4, i % 2 ? Materials.stone : Materials.stoneDark, i * 3, 0.3);
+  }
+  for (let i = 0; i < 3; i++) {
+    circle(ctx, cx - w * 0.4 + i * 3.4, groundY - h * 0.03 - (i % 2) * 2.4, 1.8, '#2f2a26');
+  }
+  signPost(ctx, cx + w * 0.46, groundY - h * 0.02, 'warn');
+}
+
+/**
+ * 土路（§24）：满铺 1x1，斑点用「跨边镜像」绘制，
+ * 因此左右/上下相邻地块拼起来是连续纹理，不出现接缝。
+ */
+function roadDirtTile(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const base = mix(Terrain.roadDirt, PAL.soil, 0.22);
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, w, h);
+  ctx.save();
+  rectPath(ctx, 0, 0, w, h, 0);
+  ctx.clip();
+  const g = ctx.createLinearGradient(0, 0, w, h);
+  g.addColorStop(0, alpha(Terrain.roadDirtLight, 0.22));
+  g.addColorStop(1, alpha(Terrain.roadDirtDark, 0.24));
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+  // 车辙：居中对称两条，相邻地块首尾相接
+  for (const t of [0.3, 0.7]) {
+    line(ctx, w * t, 0, w * t, h, alpha(shade(base, -0.24), 0.45), 2.4);
+    line(ctx, w * t + 2, 0, w * t + 2, h, alpha(shade(base, 0.28), 0.3), 1.2);
+  }
+  const rng = makeRng(seedFrom('roadDirtTile'));
+  for (let i = 0; i < 16; i++) {
+    const x = rng.range(0, w);
+    const y = rng.range(0, h);
+    const r = rng.range(0.6, 1.5);
+    const color = alpha(rng.next() > 0.5 ? Terrain.roadDirtLight : Terrain.roadDirtDark, 0.5);
+    for (const ox of [-w, 0, w]) {
+      for (const oy of [-h, 0, h]) circle(ctx, x + ox, y + oy, r, color);
+    }
+  }
+  for (let i = 0; i < 3; i++) {
+    const x = rng.range(3, w - 3);
+    const y = rng.range(3, h - 3);
+    ellipse(ctx, x, y, 2.6, 1.8, alpha(Materials.stone, 0.55), alpha(Terrain.roadDirtDark, 0.5), 0.6);
+  }
+  ctx.restore();
+}
+
+/** 石板路（§24）：2x2 砌块 + 灰缝落在 tile 边界上，天然无缝；块内色差用镜像保持连续 */
+function roadStoneTile(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  ctx.fillStyle = Terrain.mortar;
+  ctx.fillRect(0, 0, w, h);
+  const gap = 1.4;
+  const cw = (w - gap * 3) / 2;
+  const ch = (h - gap * 3) / 2;
+  const rng = makeRng(seedFrom('roadStoneTile'));
+  const tones = [Terrain.stoneTile, Materials.stone, Terrain.stoneTileLight, mix(Terrain.stoneTile, Terrain.roadDirt, 0.25)];
+  for (let r = 0; r < 2; r++) {
+    for (let c = 0; c < 2; c++) {
+      const x = gap + c * (cw + gap);
+      const y = gap + r * (ch + gap);
+      const tone = tones[(r * 2 + c) % tones.length] ?? Terrain.stoneTile;
+      fillRectRound(ctx, x, y, cw, ch, 2.4, tone, alpha(Terrain.stoneTileDark, 0.75), 1);
+      const g = ctx.createLinearGradient(x, y, x + cw, y + ch);
+      g.addColorStop(0, alpha('#ffffff', 0.18));
+      g.addColorStop(1, alpha('#241f1a', 0.2));
+      ctx.save();
+      rectPath(ctx, x + 1, y + 1, cw - 2, ch - 2, 1.8);
+      ctx.fillStyle = g;
+      ctx.fill();
+      ctx.restore();
+      // 磨损与缺口：靠边的斑点做跨边镜像，拼块后仍是同一条缝
+      for (let i = 0; i < 3; i++) {
+        const px = x + rng.range(1, cw - 1);
+        const py = y + rng.range(1, ch - 1);
+        const rr = rng.range(0.5, 1.1);
+        const color = alpha(rng.next() > 0.6 ? Terrain.stoneTileDark : '#ffffff', 0.35);
+        for (const ox of [-w, 0, w]) {
+          for (const oy of [-h, 0, h]) circle(ctx, px + ox, py + oy, rr, color);
+        }
+      }
+    }
+  }
+  // 排水沟方向感：两条浅缝穿过砌块之间，与相邻 tile 的中缝对齐
+  line(ctx, 0, h * 0.5, w, h * 0.5, alpha(Terrain.stoneTileDark, 0.5), gap);
+  line(ctx, w * 0.5, 0, w * 0.5, h, alpha(Terrain.stoneTileDark, 0.5), gap);
+}
+
 /* -------------------------------------------------------------------- 分派 */
 
 const BUILDINGS: Record<string, (ctx: CanvasRenderingContext2D, w: number, h: number, frame: number) => void> = {
@@ -1518,7 +1853,13 @@ const BUILDINGS: Record<string, (ctx: CanvasRenderingContext2D, w: number, h: nu
   forestReserve,
   park,
   corral,
-  stamp
+  stamp,
+  duckPond,
+  sheepPen,
+  pigsty,
+  smithy,
+  roadDirtTile,
+  roadStoneTile
 };
 
 export function drawBuilding(

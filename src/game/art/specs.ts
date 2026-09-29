@@ -186,7 +186,14 @@ function buildingSpecs(): ArtSpec[] {
     b(TextureKey.BuildingForestReserve, 'forestReserve', 4, 3),
     b(TextureKey.BuildingPark, 'park', 2, 2),
     b(TextureKey.BuildingCorral, 'corral', 3, 3),
-    b(TextureKey.BuildingStamp, 'stamp', 2, 2)
+    b(TextureKey.BuildingStamp, 'stamp', 2, 2),
+    b(TextureKey.BuildingDuckPond, 'duckPond', 3, 2),
+    b(TextureKey.BuildingSheepPen, 'sheepPen', 3, 2),
+    b(TextureKey.BuildingPigsty, 'pigsty', 2, 2),
+    // EntityView.syncBuildings 恒取 frame 0，所以建筑一律 1 帧（多帧只会白烘）
+    b(TextureKey.BuildingSmithy, 'smithy', 2, 2),
+    b(TextureKey.BuildingRoadDirt, 'roadDirtTile', 1, 1),
+    b(TextureKey.BuildingRoadStone, 'roadStoneTile', 1, 1)
   ];
 }
 

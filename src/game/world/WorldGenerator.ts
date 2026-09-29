@@ -335,7 +335,9 @@ export function seedResourceNodes(world: World, rng: Rng): ResourceSeed[] {
   const place = (defId: string, tx: number, ty: number, hits: number): boolean => {
     const index = world.indexOf(tx, ty);
     if (placed.has(index)) return false;
-    if (!world.isBuildable(tx, ty)) return false;
+    // 资源节点要按"可通行且未被占"放置，不能用 isBuildable：岩地不在 BUILDABLE_TERRAIN 里，
+    // 而岩粒（iron_ore/coal 的唯一来源）恰恰只长在岩地上——用 isBuildable 会让它一颗都放不出来。
+    if (!world.isWalkable(tx, ty) || world.isOccupied(tx, ty)) return false;
     placed.add(index);
     seeds.push({ defId, tx, ty, hits });
     return true;

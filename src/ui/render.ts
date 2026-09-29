@@ -123,7 +123,18 @@ export const ICONS: Record<string, string> = {
   sell: '<path d="M4.6 12.4 11.6 5.4h7v7l-7 7z"/><circle cx="15" cy="9" r="1.3"/>',
   tap: '<path d="M9 12.4V7a1.7 1.7 0 0 1 3.4 0v5.2"/><path d="M12.4 12.2V9.6a1.6 1.6 0 0 1 3.2 0v4.2"/><path d="M15.6 13.4a1.6 1.6 0 0 1 3.2 0v2.6a5.4 5.4 0 0 1-5.4 5.4h-1.2a5 5 0 0 1-3.6-1.6L5 15.6a1.7 1.7 0 0 1 2.4-2.4L9 14.6"/>',
   arrow: '<path d="M12 4.4v15.2M6 13.6l6 6 6-6"/>',
-  info: '<circle cx="12" cy="12" r="8.6"/><path d="M12 10.8v5.6M12 7.8h.01"/>'
+  info: '<circle cx="12" cy="12" r="8.6"/><path d="M12 10.8v5.6M12 7.8h.01"/>',
+  // 第二阶段入口（§14 畜牧 / §28 商店 / §23 设施详情 / §16 钓鱼）
+  chicken:
+    '<path d="M8.8 19.8c-2.7 0-4.6-1.9-4.6-4.4 0-2.5 2-4.2 4.9-4.2h3.3"/><circle cx="15.4" cy="8.6" r="3"/><path d="M18.4 8h2.4l-2.4 1.9"/><path d="M14.6 5.7 13.4 3.6l2.5.8"/><path d="M9.4 19.8v1.7M13.6 19.8v1.7"/>',
+  shop:
+    '<path d="M4 9.4h16v3.1H4z"/><path d="M5.8 9.4 7.2 4.6h9.6l1.4 4.8"/><path d="M6.2 12.5v7.9h11.6v-7.9"/><path d="M10.2 20.4v-4.3h3.6v4.3"/>',
+  feed:
+    '<path d="M12 20.6v-6.4"/><path d="M12 14.2c-3.1 0-5.2-2.1-5.2-5 3.1 0 5.2 2.1 5.2 5z"/><path d="M12 14.2c3.1 0 5.2-2.1 5.2-5-3.1 0-5.2 2.1-5.2 5z"/><path d="M12 8.6C9.9 8.6 8.4 7 8.4 4.8 10.5 4.8 12 6.4 12 8.6z"/><path d="M12 8.6c2.1 0 3.6-1.6 3.6-3.8-2.1 0-3.6 1.6-3.6 3.8z"/>',
+  up: '<path d="M12 19.8V5.4"/><path d="M6.2 11.2 12 5.4l5.8 5.8"/><path d="M7.4 4.4h9.2"/>',
+  fish:
+    '<path d="M3.6 12c3-4 7.2-5.9 11-5.9 3.3 0 5.6 2.5 5.6 5.9s-2.3 5.9-5.6 5.9c-3.8 0-8-1.9-11-5.9z"/><path d="M3.6 12 1.4 9.6v4.8z"/><path d="M16.2 9.4h.01"/><path d="M9.8 8.4c1.8 4.6 1.8 6.8 0 9"/>',
+  egg: '<path d="M12 3.6c3.2 2.6 5 6 5 8.9a5 5 0 0 1-10 0c0-2.9 1.8-6.3 5-8.9z"/>'
 };
 
 export function icon(name: string, size = 20): HTMLElement {
@@ -398,6 +409,14 @@ const ITEM_ALIAS: Record<string, string> = {
   stick: '树枝',
   fiber: '纤维',
   weed: '杂草',
+  grass: '干草',
+  hay: '干草',
+  thatch: '茅草',
+  reed_dried: '干芦苇',
+  green_manure: '绿肥',
+  barley: '大麦',
+  oats: '燕麦',
+  bran: '麸皮',
   clay: '黏土',
   ore: '矿石',
   iron: '铁锭',
@@ -548,4 +567,128 @@ export function toneForRatio(ratio: number): 'good' | 'warn' | 'bad' {
   if (ratio >= 0.66) return 'good';
   if (ratio >= 0.33) return 'warn';
   return 'bad';
+}
+
+/** 反过来用：数值越大越糟的指标（饥饿） */
+export function toneForInverse(ratio: number): 'good' | 'warn' | 'bad' {
+  return toneForRatio(1 - ratio);
+}
+
+// ---------------------------------------------------------------------------
+// 第二阶段：畜牧 / 商店 / 设施详情的展示映射（真数据仍来自 host.list*()）
+// ---------------------------------------------------------------------------
+
+/** AnimalStage 的中文（core 若直接给中文标签也原样显示） */
+const ANIMAL_STAGE_LABEL: Record<string, string> = {
+  juvenile: '幼崽',
+  baby: '幼崽',
+  adult: '成年',
+  old: '老迈',
+  breeding: '妊娠期'
+};
+
+export function animalStageLabel(stage: string): string {
+  return ANIMAL_STAGE_LABEL[stage.toLowerCase()] ?? (/[一-龥]/.test(stage) ? stage : idToLabel(stage));
+}
+
+/** ItemCategory（§49 数据驱动的 category 字段）→ 中文 + 面板分组顺序 */
+const ITEM_CATEGORY_LABEL: Record<string, string> = {
+  seed: '种子',
+  tool: '工具',
+  material: '材料',
+  crop: '农产品',
+  produce: '果蔬',
+  processed: '加工品',
+  animalProduct: '畜产品',
+  animal: '活畜',
+  feed: '饲料',
+  other: '其他'
+};
+
+const ITEM_CATEGORY_RANK = ['seed', 'tool', 'feed', 'material', 'crop', 'produce', 'processed', 'animalProduct', 'animal', 'other'];
+
+export function itemCategoryLabel(category: string): string {
+  return ITEM_CATEGORY_LABEL[category] ?? idToLabel(category);
+}
+
+export function itemCategoryRank(category: string): number {
+  const at = ITEM_CATEGORY_RANK.indexOf(category);
+  return at < 0 ? 99 : at;
+}
+
+/**
+ * 饲料候选的展示优先级。真正的"能不能吃"由 core 的 feedValue 判定，
+ * UI 只负责把最像饲料的物品排在前面（§14 谷物→鸡→蛋→堆肥 的常见链路）。
+ */
+const FEED_RANK = [
+  'wheat',
+  'corn',
+  'rice',
+  'barley',
+  'oats',
+  'bran',
+  'hay',
+  'grass',
+  'alfalfa',
+  'thatch',
+  'reed_dried',
+  'green_manure',
+  'weed',
+  'fish_feed',
+  'carrot',
+  'cabbage',
+  'potato',
+  'onion',
+  'soybean',
+  'meal',
+  'flour'
+];
+
+export function feedRank(itemId: string): number {
+  const at = FEED_RANK.indexOf(itemId);
+  if (at >= 0) return at;
+  const scored = FEED_RANK.findIndex((key) => itemId.includes(key));
+  return scored < 0 ? 99 : scored;
+}
+
+export function looksLikeFeed(itemId: string): boolean {
+  return feedRank(itemId) < 99;
+}
+
+/**
+ * 设施详情面板的跳转目标（§23）：按建筑定义 id / 名称关键词判断，
+ * 与 guessBuildCategory 同一套 UI 侧映射，契约里没有 jump 字段。
+ */
+export interface BuildingJump {
+  panel: string;
+  label: string;
+  icon: string;
+}
+
+const BUILDING_JUMPS: [BuildingJump, string[]][] = [
+  [{ panel: 'livestock', label: '管理畜群', icon: 'chicken' }, ['coop', 'corral', 'barn', 'stable', 'pen', 'pond', 'apiary', '舍', '圈', '棚', '塘', '蜂']],
+  [{ panel: 'inventory', label: '出售库存', icon: 'sell' }, ['market', 'shop', 'store', '市场', '商店', '摊位']],
+  [{ panel: 'craft', label: '开始制作', icon: 'craft' }, ['workbench', 'sawmill', 'mill', 'kitchen', 'factory', 'weaver', 'smith', 'compost', '工作', '坊', '厨房', '厂']],
+  [{ panel: 'tech', label: '研究与科技', icon: 'tech' }, ['lab', 'research', 'automation', 'center', '实验', '研究', '自动化']],
+  [{ panel: 'eco', label: '生态指标', icon: 'eco' }, ['forest', 'wetland', 'garden', 'reserve', '森', '湿地', '花园']],
+  [{ panel: 'village', label: '村庄状况', icon: 'village' }, ['house', 'home', 'school', 'clinic', 'hospital', 'park', '住', '学校', '医疗', '公园']],
+  [{ panel: 'build', label: '更多设施', icon: 'build' }, ['road', 'well', 'tower', 'reservoir', 'grid', 'solar', 'wind', '水', '塔', '电网', '太阳', '风']]
+];
+
+export function buildingJumps(defId: string, name: string): BuildingJump[] {
+  const haystack = `${defId} ${name}`.toLowerCase();
+  const found: BuildingJump[] = [];
+  for (const [jump, keywords] of BUILDING_JUMPS) {
+    for (const keyword of keywords) {
+      if (haystack.includes(keyword.toLowerCase())) {
+        if (!found.some((entry) => entry.panel === jump.panel)) found.push(jump);
+        break;
+      }
+    }
+  }
+  if (found.length === 0) {
+    found.push({ panel: 'build', label: '更多设施', icon: 'build' });
+    found.push({ panel: 'inventory', label: '查看背包', icon: 'bag' });
+  }
+  return found.slice(0, 3);
 }

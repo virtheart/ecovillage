@@ -101,6 +101,13 @@ export const TextureKey = {
   BuildingPark: 'b_park',
   BuildingCorral: 'b_corral',
   BuildingStamp: 'b_stamp',
+  BuildingDuckPond: 'b_duckPond',
+  BuildingSheepPen: 'b_sheepPen',
+  BuildingPigsty: 'b_pigsty',
+  BuildingSmithy: 'b_smithy',
+  /** §24 道路：1x1 满铺贴图，必须与自身四边无缝平铺 */
+  BuildingRoadDirt: 'b_roadDirt',
+  BuildingRoadStone: 'b_roadStone',
 
   // UI / 效果
   IconCoin: 'ui_coin',
@@ -236,7 +243,13 @@ export const BUILDING_TEXTURE: Record<string, string> = {
   forest_reserve: TextureKey.BuildingForestReserve,
   park: TextureKey.BuildingPark,
   animal_corral: TextureKey.BuildingCorral,
-  stamp_mill: TextureKey.BuildingStamp
+  stamp_mill: TextureKey.BuildingStamp,
+  duck_pond: TextureKey.BuildingDuckPond,
+  sheep_pen: TextureKey.BuildingSheepPen,
+  pigsty: TextureKey.BuildingPigsty,
+  smithy: TextureKey.BuildingSmithy,
+  road_dirt: TextureKey.BuildingRoadDirt,
+  road_stone: TextureKey.BuildingRoadStone
 };
 
 /** 由注册表推导：art 模块必须覆盖的全部 key */

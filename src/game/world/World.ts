@@ -183,7 +183,9 @@ export class World {
       return;
     }
     if (current !== null && current.refId !== occ.refId) return;
-    if (current === null && !BUILDABLE_TERRAIN.includes(tile.terrainType)) return;
+    // 只有"能不能盖房子"才要求 BUILDABLE_TERRAIN（由 BuildingSystem.canPlace 把关）；
+    // 资源节点/作物只要地面可通行就该能占位，否则岩粒（iron_ore 唯一来源）长在岩地上永远挂不上。
+    if (current === null && !this.isWalkable(tx, ty)) return;
     tile.occupancy = occ;
     this.occupancyIndex.set(this.indexOf(tx, ty), occ);
   }

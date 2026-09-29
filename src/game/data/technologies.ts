@@ -61,12 +61,12 @@ export const TECHNOLOGIES: Record<string, TechnologyDefinition> = {
   // =========================================================================
   poultry_keeping: {
     id: 'poultry_keeping', name: '家禽饲养', branch: 'husbandry', tier: 1, cost: 4, requires: [],
-    unlocksBuildings: ['chicken_coop'], unlocksItems: ['live_chicken', 'live_duck', 'live_goose'],
+    unlocksBuildings: ['chicken_coop', 'duck_pond'], unlocksItems: ['live_chicken', 'live_duck', 'live_goose'],
     description: 'MVP 的核心一步：建鸡舍、买鸡、收蛋、鸡粪进堆肥。'
   },
   livestock_farming: {
     id: 'livestock_farming', name: '家畜饲养', branch: 'husbandry', tier: 2, cost: 14, requires: ['poultry_keeping'],
-    unlocksBuildings: ['barn'], unlocksItems: ['live_cow', 'live_sheep', 'live_pig', 'live_goat'],
+    unlocksBuildings: ['barn', 'sheep_pen', 'pigsty'], unlocksItems: ['live_cow', 'live_sheep', 'live_pig', 'live_goat'],
     description: '牛羊猪进入畜舍，饲料与空间需求急剧上升（§15 限制）。'
   },
   aquaculture: {
@@ -173,12 +173,12 @@ export const TECHNOLOGIES: Record<string, TechnologyDefinition> = {
   // =========================================================================
   woodworking: {
     id: 'woodworking', name: '木材加工', branch: 'industry', tier: 1, cost: 5, requires: [],
-    unlocksBuildings: ['sawmill', 'house'], unlocksItems: ['plank', 'board'],
-    description: '原木变板材，住宅与畜舍的用料等级跃升。'
+    unlocksBuildings: ['sawmill', 'house'], unlocksItems: ['plank', 'board', 'beam'],
+    description: '原木变板材与房梁，住宅（§26 人口）与畜舍的用料等级跃升。'
   },
   basic_metalwork: {
     id: 'basic_metalwork', name: '基础冶金', branch: 'industry', tier: 1, cost: 8, requires: [],
-    unlocksBuildings: ['stamp_mill'], unlocksItems: ['iron', 'tool_head', 'nail'],
+    unlocksBuildings: ['stamp_mill', 'smithy'], unlocksItems: ['iron', 'tool_head', 'nail'],
     description: '锻铁与工具头，是全部机械设备的原料起点。'
   },
   marketplace: {
@@ -188,7 +188,7 @@ export const TECHNOLOGIES: Record<string, TechnologyDefinition> = {
   },
   masonry: {
     id: 'masonry', name: '石工', branch: 'industry', tier: 2, cost: 12, requires: ['basic_metalwork'],
-    unlocksBuildings: ['stone_house'], unlocksItems: [],
+    unlocksBuildings: ['stone_house', 'road_stone'], unlocksItems: [],
     description: '更耐久的石砌建筑，人口容量与防灾能力提升。'
   },
   glass_making: {

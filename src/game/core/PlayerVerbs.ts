@@ -24,6 +24,7 @@ export type Verb =
   | 'harvest'
   | 'collect'
   | 'refill'
+  | 'fish'
   | 'build'
   | 'use'
   | 'idle';
@@ -49,7 +50,33 @@ export interface VerbContext {
 /** 会产水的建筑（§19 水循环），水壶在这些建筑旁自动补满 */
 const WATER_BUILDINGS = new Set(['well', 'water_tower', 'reservoir']);
 /** 会结蛋/收产品的畜舍（§14 生态循环） */
-const COOP_BUILDINGS = new Set(['chicken_coop', 'animal_corral', 'barn', 'bee_farm', 'fish_pond']);
+const COOP_BUILDINGS = new Set([
+  'chicken_coop',
+  'animal_corral',
+  'barn',
+  'bee_farm',
+  'fish_pond',
+  'duck_pond',
+  'sheep_pen',
+  'pigsty'
+]);
+/**
+ * 产物落在建筑库存里、要玩家亲手取走的加工与仓储设施（§37）。
+ * CraftingSystem.hourly 与 DayScheduler.buildingsProductionHourly 都把成品
+ * invAdd 到 station / compost_bin / warehouse，而唯一的取回通道是
+ * 'collect' → createCore.drainStorage；不列进来 glass / iron / machine_part /
+ * compost 就会永久卡在台面上，§21 的整条材料链等于不存在。
+ */
+const STORAGE_LIKE_BUILDINGS = new Set([
+  'workbench',
+  'kitchen',
+  'sawmill',
+  'stamp_mill',
+  'smithy',
+  'research_station',
+  'compost_bin',
+  'warehouse'
+]);
 /** 需要"进入"才能操作的设施 */
 const SERVICE_BUILDINGS = new Set(['market_stall', 'workbench', 'kitchen', 'sawmill', 'research_station', 'compost_bin', 'greenhouse', 'warehouse']);
 
@@ -59,6 +86,11 @@ export function isWaterBuilding(buildingId?: string): boolean {
 
 export function isCoopBuilding(buildingId?: string): boolean {
   return buildingId ? COOP_BUILDINGS.has(buildingId) : false;
+}
+
+/** 主动作 = 收取（畜舍产品 + 加工站成品） */
+export function isCollectibleBuilding(buildingId?: string): boolean {
+  return buildingId ? COOP_BUILDINGS.has(buildingId) || STORAGE_LIKE_BUILDINGS.has(buildingId) : false;
 }
 
 export function isServiceBuilding(buildingId?: string): boolean {
@@ -83,7 +115,7 @@ export function chooseVerb(ctx: VerbContext): Verb {
 
   if (occupancy?.kind === 'building') {
     if (isWaterBuilding(ctx.buildingId)) return 'refill';
-    if (isCoopBuilding(ctx.buildingId)) return 'collect';
+    if (isCollectibleBuilding(ctx.buildingId)) return 'collect';
     if (isServiceBuilding(ctx.buildingId)) return 'use';
     return 'idle';
   }
@@ -97,6 +129,7 @@ export function chooseVerb(ctx: VerbContext): Verb {
   }
 
   // 空地：按地形给最常用动作
+  if (tool === Tool.FishingRod && (ctx.terrain === TT.River || ctx.terrain === TT.Lake)) return 'fish';
   if (tool === Tool.WateringCan && (ctx.terrain === TT.Farmland || ctx.terrain === TT.Dirt)) return 'water';
   if (ctx.terrain === TT.Farmland) return 'plant';
   if (ctx.terrain === TT.Grass || ctx.terrain === TT.Dirt || ctx.terrain === TT.Forest) {
@@ -117,6 +150,7 @@ export const VERB_LABEL: Record<Verb, string> = {
   harvest: '收获',
   collect: '收取产出',
   refill: '打水',
+  fish: '钓鱼',
   build: '建造',
   use: '使用',
   idle: '无事可做'

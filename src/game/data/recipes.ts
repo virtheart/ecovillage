@@ -60,6 +60,13 @@ export const RECIPES: Record<string, RecipeDefinition> = {
     input: [{ itemId: 'plank', count: 2 }], output: [{ itemId: 'board', count: 1 }],
     craftTimeHours: 3, unlockTechnology: 'woodworking'
   },
+  // beam 被 house / stone_house 的造价引用，但原先没有任何配方或建筑产出它，
+  // 导致 §26 人口所需的住宅永远建不出来 —— 这里补上唯一的自制来源
+  beam: {
+    id: 'beam', name: '房梁', station: 'production',
+    input: [{ itemId: 'board', count: 1 }, { itemId: 'plank', count: 2 }, { itemId: 'rope', count: 1 }],
+    output: [{ itemId: 'beam', count: 1 }], craftTimeHours: 4, unlockTechnology: 'woodworking'
+  },
   fence: {
     id: 'fence', name: '围栏', station: 'production',
     input: [{ itemId: 'stick', count: 4 }, { itemId: 'plank', count: 1 }],

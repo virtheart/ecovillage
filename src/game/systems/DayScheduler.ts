@@ -344,6 +344,9 @@ function jobFor(defId: string): string {
     case 'fish_pond':
       return '渔夫';
     case 'chicken_coop':
+    case 'duck_pond':
+    case 'sheep_pen':
+    case 'pigsty':
     case 'barn':
     case 'animal_corral':
       return '牧民';

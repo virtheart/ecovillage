@@ -1,5 +1,5 @@
 import type { BuildingDefinition, BuildingInstance, ItemStack } from '../types';
-import { BUILDABLE_TERRAIN } from '../types';
+import { BUILDABLE_TERRAIN, housingSlots, TerrainType } from '../types';
 import type { GameState, Definitions, WorldFacade } from '../state/GameState';
 import { need } from '../state/GameState';
 import * as Inv from '../managers/InventoryManager';
@@ -16,6 +16,9 @@ export const BUILDING_CONST = {
   inventoryStack: 200
 } as const;
 
+/** §14/§16 邻水判定半径（从 footprint 边缘算起的地块数） */
+export const WATER_ADJACENCY_RADIUS = 3;
+
 export function footprintCells(def: BuildingDefinition, tx: number, ty: number): { x: number; y: number }[] {
   const cells: { x: number; y: number }[] = [];
   for (let dy = 0; dy < def.height; dy++) {
@@ -25,6 +28,23 @@ export function footprintCells(def: BuildingDefinition, tx: number, ty: number):
 }
 
 export type PlaceCheck = { ok: true } | { ok: false; reason: string };
+
+/** §14 鸭/鹅、§16 鱼塘：footprint 周边 WATER_ADJACENCY_RADIUS 内必须有开阔水面 */
+export function hasWaterAdjacency(world: WorldFacade, def: BuildingDefinition, tx: number, ty: number): boolean {
+  for (const c of footprintCells(def, tx, ty)) {
+    for (const t of world.tilesInRadius(c.x, c.y, WATER_ADJACENCY_RADIUS)) {
+      if (t.hasWater) return true;
+      if (
+        t.terrainType === TerrainType.River ||
+        t.terrainType === TerrainType.Lake ||
+        t.terrainType === TerrainType.Wetland
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
 
 /** 放置合法性：地形 + 尺寸内空闲 + 科技解锁 + 资源与金币（§23） */
 export function canPlace(
@@ -44,6 +64,10 @@ export function canPlace(
     if (terrain === null) return { ok: false, reason: '超出世界边界' };
     if (!BUILDABLE_TERRAIN.includes(terrain)) return { ok: false, reason: '该地形不能建造' };
     if (world.isOccupied(c.x, c.y)) return { ok: false, reason: '地块已被占用' };
+  }
+  // §24 道路改的是 terrainType，水面/山体本来就不能铺路，上面的地形判定已覆盖
+  if (def.requiresWaterAdjacency && !hasWaterAdjacency(world, def, tx, ty)) {
+    return { ok: false, reason: '需要邻近河流/湖泊/湿地（§14 §16）' };
   }
   for (const c of def.cost) {
     if (!Inv.has(state, c.itemId, c.count)) {
@@ -106,9 +130,31 @@ export function storageCapacityOf(def: BuildingDefinition, level: number): numbe
   return Math.ceil(def.storageCapacity * (1 + BUILDING_CONST.storagePerLevel * (level - 1)));
 }
 
+/** @deprecated 只返回"主物种"容量；多物种畜舍请用 speciesCapacityOf / totalCapacityOf */
 export function animalCapacityOf(def: BuildingDefinition, level: number): number {
   if (!def.animalCapacity) return 0;
   return Math.ceil(def.animalCapacity.max * (1 + 0.25 * (level - 1)));
+}
+
+/** 等级加成后的完整容量表（§14 多物种畜舍；上限倍率沿用 animalCapacity 的 +25%/级） */
+export function housingSlotsAtLevel(def: BuildingDefinition, level: number): { animalId: string; max: number }[] {
+  const mult = 1 + 0.25 * (level - 1);
+  return housingSlots(def).map((s) => ({ animalId: s.animalId, max: Math.ceil(s.max * mult) }));
+}
+
+/** 该畜舍允许容纳 animalId 的上限；0 = 不允许入住 */
+export function speciesCapacityOf(def: BuildingDefinition, animalId: string, level: number): number {
+  return housingSlotsAtLevel(def, level).find((s) => s.animalId === animalId)?.max ?? 0;
+}
+
+/** 畜舍总床位（各物种上限之和，§15 空间限制） */
+export function totalCapacityOf(def: BuildingDefinition, level: number): number {
+  return housingSlotsAtLevel(def, level).reduce((sum, s) => sum + s.max, 0);
+}
+
+/** 畜舍里某物种的在册数量（多物种容量判定；死个体在 removeAnimal 时已从 animals 摘除） */
+export function speciesOccupants(coop: BuildingInstance, state: GameState, animalId: string): number {
+  return coop.animals.filter((id) => state.animals.get(id)?.defId === animalId).length;
 }
 
 export function residentCapacityOf(def: BuildingDefinition, level: number): number {

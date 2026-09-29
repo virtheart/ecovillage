@@ -1,12 +1,15 @@
 /**
  * 建筑表（AGENTS.md §23 建筑分类 / §24 道路 / §19 水循环 / §21-22 能源 / §26 人口 / §31 自动化）。
  *
- * 硬约束：buildingId 必须命中 art/TextureKeys.BUILDING_TEXTURE（25 栋），category 按 §23 归类。
- * 成本约束：MVP 可建的 player_hut / compost_bin / well / animal_corral / chicken_coop 只消耗
- * wood / stone / thatch / grass / stick 级材料（无需锯木厂即可采集获得）；
- * solar_panel / research_station / wind_turbine 等才要求 iron / glass / circuit / machine_part。
+ * 硬约束：buildingId 必须命中 art/TextureKeys.BUILDING_TEXTURE（31 栋），category 按 §23 归类。
+ * 成本约束：MVP 可建的 player_hut / compost_bin / well / animal_corral / chicken_coop /
+ * duck_pond / road_dirt / smithy 只消耗 wood / stone / thatch / grass / stick 级材料
+ * （无需锯木厂即可采集获得）；solar_panel / research_station / wind_turbine 等才要求
+ * iron / glass / circuit / machine_part。
+ * 材料链（§21 §37）：rock 节点→iron_ore+coal → smithy(木炭锻铁)→iron → workbench→
+ * tool_head/machine_part → stamp_mill 量产 iron → research_station→circuit→solar_panel。
  * energyConsumption 为负值表示该建筑是发电设施（BuildingDefinition 缺 energyProduction 字段）。
- * width/height 为 tile 数，范围 1x1 ~ 4x3。
+ * width/height 为 tile 数，范围 1x1 ~ 4x3。roadTerrain 见 §24（道路改 terrainType）。
  */
 
 import type { BuildingDefinition } from '../types';
@@ -44,12 +47,44 @@ export const BUILDINGS: Record<string, BuildingDefinition> = {
     unlockTechnology: 'poultry_keeping', interactive: true,
     description: 'MVP 核心畜舍：产蛋、积累鸡粪进入堆肥循环；解锁自动喂养后消耗电力。'
   },
+  duck_pond: {
+    id: 'duck_pond', name: '鸭塘', category: 'farm', width: 3, height: 2,
+    cost: [{ itemId: 'wood', count: 10 }, { itemId: 'stone', count: 6 }, { itemId: 'thatch', count: 8 }, { itemId: 'grass', count: 6 }],
+    goldCost: 60, energyConsumption: 0, waterConsumption: 0, workersRequired: 0,
+    // 主物种走旧字段（旧存档/旧读取方兼容），鹅作为第二个物种写在 animalSpecies
+    animalCapacity: { animalId: 'duck', max: 8 },
+    animalSpecies: [{ animalId: 'duck', max: 8 }, { animalId: 'goose', max: 5 }],
+    requiresWaterAdjacency: true,
+    unlockTechnology: 'poultry_keeping', interactive: true,
+    description: '鸭与鹅共用的临水禽舍（§14）：必须紧邻河流/湖泊/湿地；鸭蛋进厨房、鹅羽做羽毛制品。'
+  },
   animal_corral: {
     id: 'animal_corral', name: '畜栏', category: 'farm', width: 3, height: 3,
     cost: [{ itemId: 'wood', count: 8 }, { itemId: 'stone', count: 6 }, { itemId: 'thatch', count: 8 }],
     energyConsumption: 0, waterConsumption: 0, workersRequired: 0,
-    animalCapacity: { animalId: 'goat', max: 6 }, interactive: true,
+    animalCapacity: { animalId: 'goat', max: 6 },
+    // 描述里承诺的"家禽"这里真的能养了：畜栏是最廉价的多物种混养围栏
+    animalSpecies: [{ animalId: 'goat', max: 6 }, { animalId: 'chicken', max: 6 }, { animalId: 'duck', max: 4 }],
+    interactive: true,
     description: '最廉价的家畜围栏，早期用来圈养山羊与家禽，空间不足会降低动物心情与健康。'
+  },
+  sheep_pen: {
+    id: 'sheep_pen', name: '羊圈', category: 'farm', width: 3, height: 2,
+    cost: [{ itemId: 'wood', count: 12 }, { itemId: 'stone', count: 8 }, { itemId: 'thatch', count: 6 }, { itemId: 'fence', count: 2 }],
+    goldCost: 80, energyConsumption: 0, waterConsumption: 1, workersRequired: 0,
+    animalCapacity: { animalId: 'sheep', max: 6 },
+    animalSpecies: [{ animalId: 'sheep', max: 6 }, { animalId: 'goat', max: 5 }],
+    unlockTechnology: 'livestock_farming', interactive: true,
+    description: '剪羊毛与收羊奶的圈舍（§14），羊毛是纺织线（§37 布料）的原料；围栏用料来自工作台。'
+  },
+  pigsty: {
+    id: 'pigsty', name: '猪圈', category: 'farm', width: 2, height: 2,
+    cost: [{ itemId: 'plank', count: 8 }, { itemId: 'stone', count: 10 }, { itemId: 'wood', count: 6 }, { itemId: 'fence', count: 2 }],
+    goldCost: 70, energyConsumption: 0, waterConsumption: 1, workersRequired: 0,
+    animalCapacity: { animalId: 'pig', max: 5 },
+    animalSpecies: [{ animalId: 'pig', max: 5 }],
+    unlockTechnology: 'livestock_farming', interactive: true,
+    description: '猪吃残粮与剩菜，出栏产猪肉；粪量高，是堆肥工业最划算的原料（§20 有机循环）。'
   },
   barn: {
     id: 'barn', name: '谷仓牛棚', category: 'farm', width: 3, height: 2,
@@ -83,6 +118,20 @@ export const BUILDINGS: Record<string, BuildingDefinition> = {
     unlockTechnology: 'basic_tools', interactive: true,
     description: '基础制作站，§37 的工具、木器与金属件配方在此加工。'
   },
+  smithy: {
+    id: 'smithy', name: '锻炉', category: 'production', width: 2, height: 2,
+    // §21 初级能源（木炭）驱动的土炉：造价刻意只用 wood/stone/thatch，
+    // 否则 iron 只能靠 stamp_mill（stamp_mill 又要 iron）→ 整条冶金链锁死
+    cost: [{ itemId: 'stone', count: 10 }, { itemId: 'wood', count: 8 }, { itemId: 'thatch', count: 4 }],
+    goldCost: 40, energyConsumption: 0, waterConsumption: 0, workersRequired: 0,
+    production: {
+      everyHours: 8,
+      input: [{ itemId: 'iron_ore', count: 2 }, { itemId: 'charcoal', count: 1 }],
+      output: [{ itemId: 'iron', count: 1 }]
+    },
+    unlockTechnology: 'basic_metalwork', ecoDelta: -0.3, interactive: true,
+    description: '石矿脉挖出的铁矿石 + 木炭锻出铁锭（§21 初级能源 / §37 基础制作）。把矿石与木炭存进炉内即可开工，是铁钉、工具头、机械零件的唯一自制来源；不用电，断电也能炼。'
+  },
   kitchen: {
     id: 'kitchen', name: '厨房', category: 'production', width: 2, height: 2,
     cost: [{ itemId: 'plank', count: 8 }, { itemId: 'stone', count: 8 }, { itemId: 'iron', count: 2 }],
@@ -111,10 +160,12 @@ export const BUILDINGS: Record<string, BuildingDefinition> = {
   // ---------------------------------------------------------------- 科技
   research_station: {
     id: 'research_station', name: '研究站', category: 'tech', width: 2, height: 2,
-    cost: [{ itemId: 'plank', count: 12 }, { itemId: 'glass', count: 6 }, { itemId: 'circuit', count: 2 }, { itemId: 'iron', count: 6 }],
+    // 旧造价含 circuit×2，而 circuit 配方的 station 就是 research_station —— 死循环，
+    // 导致 solar_panel / greenhouse 永远造不出来。改为机械零件（machinery 可达）
+    cost: [{ itemId: 'plank', count: 12 }, { itemId: 'glass', count: 6 }, { itemId: 'machine_part', count: 2 }, { itemId: 'iron', count: 6 }],
     goldCost: 400, energyConsumption: 4, waterConsumption: 1, workersRequired: 1,
     unlockTechnology: 'electronics', interactive: true,
-    description: '把科技点转化为科技树节点，并为周边农田提供分析加成（§30 §35）。'
+    description: '把科技点转化为科技树节点，并为周边农田提供分析加成（§30 §35）。电路板只在此装配。'
   },
 
   // ---------------------------------------------------------------- 公共设施
@@ -158,9 +209,9 @@ export const BUILDINGS: Record<string, BuildingDefinition> = {
     id: 'compost_bin', name: '堆肥桶', category: 'ecology', width: 1, height: 1,
     cost: [{ itemId: 'wood', count: 6 }, { itemId: 'stone', count: 2 }, { itemId: 'grass', count: 8 }],
     energyConsumption: 0, waterConsumption: 0, workersRequired: 0,
-    production: { everyHours: 24, input: [{ itemId: 'manure', count: 2 }, { itemId: 'grass', count: 2 }], output: [{ itemId: 'compost', count: 1 }] },
+    production: { everyHours: 24, input: [{ itemId: 'thatch', count: 3 }, { itemId: 'grass', count: 3 }], output: [{ itemId: 'compost', count: 2 }] },
     unlockTechnology: 'soil_management', outputsCompost: true, ecoDelta: 0.8, interactive: true,
-    description: '粪便与秸秆变堆肥（manure×2→compost×1，即 MANURE_TO_COMPOST_RATIO 0.5），回田提升肥力与土壤健康。'
+    description: '垫料秸秆与杂草堆肥（§20 投入 thatch×3+grass×3 → compost×2）；畜舍粪便另走自动折算（manurePool→compost，MANURE_TO_COMPOST_RATIO 0.5）。'
   },
   bee_farm: {
     id: 'bee_farm', name: '蜂场', category: 'ecology', width: 1, height: 2,
@@ -202,6 +253,22 @@ export const BUILDINGS: Record<string, BuildingDefinition> = {
   },
 
   // ---------------------------------------------------------------- 物流
+  road_dirt: {
+    id: 'road_dirt', name: '土路', category: 'logistics', width: 1, height: 1,
+    cost: [{ itemId: 'grass', count: 2 }, { itemId: 'stone', count: 1 }],
+    energyConsumption: 0, waterConsumption: 0, workersRequired: 0,
+    // §24：BuildingSystem.roadAt() 读的是 tile.terrainType，所以道路靠改地形生效
+    roadTerrain: 'road',
+    description: '夯实土路：踩实草皮与碎石的通道，行走速度 ×1.15，是 NPC 通勤与日后物流线的骨架（§24）。'
+  },
+  road_stone: {
+    id: 'road_stone', name: '石板路', category: 'logistics', width: 1, height: 1,
+    cost: [{ itemId: 'stone', count: 4 }, { itemId: 'plank', count: 1 }],
+    goldCost: 5, energyConsumption: 0, waterConsumption: 0, workersRequired: 0,
+    roadTerrain: 'village',
+    unlockTechnology: 'masonry',
+    description: '石板主干道：速度 ×1.3、雨季不泥泞，连接农场—仓库—集市才能发挥自动物流的效率（§24 §32）。'
+  },
   warehouse: {
     id: 'warehouse', name: '仓库', category: 'logistics', width: 3, height: 2,
     cost: [{ itemId: 'plank', count: 14 }, { itemId: 'stone', count: 10 }, { itemId: 'iron', count: 2 }],

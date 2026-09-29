@@ -40,11 +40,17 @@ export class AnimalSystem {
     }
     if (home) {
       const hdef = defs.buildings[home.defId];
-      if (!hdef?.animalCapacity) {
-        toast('该建筑不能饲养这种动物', 'warn');
+      // §14 多物种畜舍：逐物种上限 + 畜舍总床位，两道约束都要过（housingSlots 是唯一读取入口）
+      const speciesCap = hdef ? B.speciesCapacityOf(hdef, def.id, home.level) : 0;
+      if (!hdef || speciesCap <= 0) {
+        toast(`${hdef?.name ?? '该建筑'}不能饲养${def.name}`, 'warn');
         return null;
       }
-      if (home.animals.length >= B.animalCapacityOf(hdef, home.level)) {
+      if (B.speciesOccupants(home, state, def.id) >= speciesCap) {
+        toast(`${hdef.name}的${def.name}已满（${speciesCap}）`, 'warn');
+        return null;
+      }
+      if (home.animals.length >= B.totalCapacityOf(hdef, home.level)) {
         toast(`${hdef.name}已满`, 'warn');
         return null;
       }
@@ -208,9 +214,11 @@ export class AnimalSystem {
       const coop = parent.homeBuildingId ? state.buildings.get(parent.homeBuildingId) : undefined;
       if (coop) {
         const hdef = defs.buildings[coop.defId];
-        const cap = hdef ? B.animalCapacityOf(hdef, coop.level) : 0;
-        if (coop.animals.length >= cap) {
-          toast(`${hdef?.name ?? '畜舍'}拥挤，幼崽无法出生`, 'warn');
+        // 幼崽同样受"该物种上限 + 总床位"约束（§15 空间/饲料限制）
+        const speciesCap = hdef ? B.speciesCapacityOf(hdef, def.id, coop.level) : 0;
+        const totalCap = hdef ? B.totalCapacityOf(hdef, coop.level) : 0;
+        if (speciesCap <= 0 || B.speciesOccupants(coop, state, def.id) >= speciesCap || coop.animals.length >= totalCap) {
+          toast(`${hdef?.name ?? '畜舍'}拥挤，${def.name}幼崽无法出生`, 'warn');
           continue;
         }
       }

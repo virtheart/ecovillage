@@ -1,4 +1,4 @@
-import type { HUDHost, HUDStateSnapshot, ToastKind } from './contract';
+import type { HUDStateSnapshot } from './contract';
 import type { EcoMetrics, ItemStack, SkillType } from '../game/types';
 import { AUTOSAVE_INTERVAL_MS, ECO_GRADE_THRESHOLDS, PLAYER_INVENTORY_SLOTS } from '../game/constants';
 import {
@@ -6,8 +6,8 @@ import {
   BRANCH_ORDER,
   ECO_LABEL,
   ECO_ORDER,
-  SKILL_LABEL,
   SEASON_LABEL,
+  SKILL_LABEL,
   categoryLabel,
   clockLabel,
   guessBuildCategory,
@@ -24,143 +24,34 @@ import {
   syncKeyed,
   toneForRatio
 } from './render';
+import {
+  type PanelCtx,
+  type PanelDef,
+  type Refresh,
+  empty,
+  helpList,
+  kvGrid,
+  meterBar,
+  pushButton,
+  section,
+  bindMomentary,
+  costChips,
+  writeCosts
+} from './panelKit';
+import { SERVICE_HELP, SERVICE_PANELS } from './servicePanels';
 
 /**
- * 抽屉面板：背包 / 建造 / 制作 / 科技 / 生态 / 村庄 / 订单 / 存档 / 帮助。
+ * 抽屉面板：背包 / 建造 / 制作 / 科技 / 生态 / 村庄 / 订单 / 存档 / 帮助
+ * + 第二阶段的 畜牧 / 商店 / 设施详情（见 servicePanels.ts）。
  * 同一时刻只开一个；数据只来自 HUDStateSnapshot 与 host.list*Options()，
  * 点击处理再向 host 取一次最新定义，避免闭包里留着过期的造价/点数。
  */
 
-export interface PanelCtx {
-  host(): HUDHost;
-  toast(message: string, kind?: ToastKind): void;
-  openPanel(name: string): void;
-  invalidate(): void;
-}
-
-type Refresh = (state: HUDStateSnapshot) => void;
-
-interface PanelDef {
-  title: string;
-  build(body: HTMLElement, foot: HTMLElement, meta: HTMLElement, ctx: PanelCtx): Refresh;
-}
+export type { PanelCtx, PanelDef, Refresh };
 
 // ---------------------------------------------------------------------------
-// 复用组件
+// 复用组件已从本文件抽到 panelKit.ts（新面板与旧面板共用同一套积木）
 // ---------------------------------------------------------------------------
-
-function meterBar(ratio: number, tone?: string): HTMLElement {
-  const bar = h('div', { class: 'meter' }, h('i'));
-  setMeter(bar, ratio, tone);
-  return bar;
-}
-
-function costChips(costs: { label: string; have: number; need: number }[]): HTMLElement {
-  const wrap = h('div', { class: 'costs' });
-  writeCosts(wrap, costs);
-  return wrap;
-}
-
-function writeCosts(host: HTMLElement, costs: { label: string; have: number; need: number }[]): void {
-  const parts: Node[] = [];
-  if (costs.length === 0) {
-    parts.push(document.createTextNode('无需材料'));
-  } else {
-    for (const cost of costs) {
-      parts.push(
-        h('span', {
-          class: cost.have >= cost.need ? 'cost' : 'cost miss',
-          text: `${cost.label} ${cost.have}/${cost.need}`
-        })
-      );
-    }
-  }
-  host.replaceChildren(...parts);
-}
-
-function section(title: string, count?: string): HTMLElement {
-  const head = h('div', { class: 'sect-title' }, h('span', { text: title }));
-  if (count) head.appendChild(h('span', { class: 'num', text: count }));
-  return head;
-}
-
-function empty(text: string): HTMLElement {
-  return h('div', { class: 'empty', text });
-}
-
-function pushButton(label: string, variant: string, onClick: () => void): HTMLButtonElement {
-  const el = h('button', { class: `btn ${variant}`.trim(), type: 'button' }, label) as HTMLButtonElement;
-  el.addEventListener('click', (event: Event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    onClick();
-  });
-  return el;
-}
-
-/** 轻点 + 长按（长按后抑制随后的 click） */
-function bindMomentary(el: HTMLElement, onTap: () => void, onLong?: () => void): void {
-  let timer = 0;
-  let longFired = false;
-  const start = (): void => {
-    if (!onLong) return;
-    longFired = false;
-    window.clearTimeout(timer);
-    timer = window.setTimeout(() => {
-      longFired = true;
-      onLong();
-    }, 480);
-  };
-  const stop = (): void => window.clearTimeout(timer);
-  const click = (event: Event): void => {
-    event.preventDefault();
-    event.stopPropagation();
-    if (longFired) {
-      longFired = false;
-      return;
-    }
-    onTap();
-  };
-  el.addEventListener('pointerdown', start);
-  el.addEventListener('pointerup', stop);
-  el.addEventListener('pointerleave', stop);
-  el.addEventListener('pointercancel', stop);
-  el.addEventListener('click', click);
-}
-
-function helpList(pairs: [string, string][]): HTMLElement {
-  const wrap = h('div', { class: 'sect' });
-  for (const [left, right] of pairs) {
-    wrap.appendChild(
-      h(
-        'div',
-        { class: 'row poor' },
-        h('div', { class: 'main' }, h('span', { class: 'nm', text: left }), h('span', { class: 'ds', text: right }))
-      )
-    );
-  }
-  return wrap;
-}
-
-/** 把 key 列表渲染成 kv 卡片（值由 value() 现算，永远读最新快照） */
-function kvGrid<K extends string>(
-  host: HTMLElement,
-  keys: readonly K[],
-  label: (key: K) => string,
-  value: (key: K) => string
-): void {
-  syncKeyed<K>(host, keys, (key) => key, (key) => {
-    const v = h('span', { class: 'v', text: value(key) });
-    const el = h('div', { class: 'kv' }, h('span', { class: 'k', text: label(key) }), v);
-    return {
-      el,
-      update: (next) => {
-        const text = value(next);
-        if (v.textContent !== text) v.textContent = text;
-      }
-    };
-  });
-}
 
 // ---------------------------------------------------------------------------
 // 背包 · 技能
@@ -985,8 +876,10 @@ const helpPanel: PanelDef = {
         ['右下大圆按钮', '对当前目标使用工具（砍树 / 翻土 / 浇水 / 收获…）'],
         ['按住右下按钮', '连续执行主动作，适合成排作物与树林'],
         ['点击世界地面', '走到该处并交互；建造模式下为放置设施'],
+        ['按住右下按钮', '连续执行主动作，适合成排作物与树林'],
         ['建造时左侧 ✕', '退出建造模式'],
-        ['右缘图标竖条', '背包 / 建造 / 制作 / 科技 / 生态 / 村庄 / 订单 / 存档 / 帮助'],
+        ['右缘图标竖条', '背包 / 建造 / 制作 / 畜牧 / 商店 / 设施 / 科技 / 生态 / 村庄 / 订单 / 存档 / 帮助'],
+        ['动作键旁 ⓘ 按钮', '站在建筑旁时出现，直接打开设施详情'],
         ['面板内上下滑动', '浏览列表；背包中长按物品 = 出售整组']
       ])
     );
@@ -999,11 +892,17 @@ const helpPanel: PanelDef = {
         ['空格 / 鼠标左键', '使用当前工具'],
         ['1 - 8', '直接选择工具；Q / E 循环切换'],
         ['I 背包 · B 建造 · P 制作 · T 科技', '打开对应面板'],
+        ['L 畜牧 · O 商店 · K 设施详情', '买动物 / 买东西 / 升级拆除'],
         ['G 生态 · V 村庄 · N 订单 · M 存档 · H 帮助', '打开对应面板'],
         ['Esc', '关闭面板 / 取消建造 / 暂停'],
         ['F', '全屏切换']
       ])
     );
+
+    const chain = h('div', { class: 'sect' });
+    chain.appendChild(section('第二阶段新增入口'));
+    chain.appendChild(helpList(SERVICE_HELP));
+    body.appendChild(chain);
 
     const loop = h('div', { class: 'sect' });
     loop.appendChild(section('核心循环（§57 验收链路）'));
@@ -1017,8 +916,8 @@ const helpPanel: PanelDef = {
     status.appendChild(section('系统状态'));
     status.appendChild(
       helpList([
-        ['已可玩', '移动采集、农业、畜牧、建造、出售、昼夜 / 季节 / 天气、生态评分、存档读写'],
-        ['正在接入', '村民职业与日程明细、幸福度十维拆分、能源管网、自动化物流、灾害、探索遗迹'],
+        ['已可玩', '移动采集、农业、畜牧全链路（买动物 → 喂食 → 清理 → 收蛋 → 出售）、建造 / 升级 / 拆除、背包出售与商店采购、昼夜 / 季节 / 天气、生态评分、存档读写'],
+        ['正在接入', '钓鱼下竿坐标待 core 暴露目标地块、村民职业与日程明细、幸福度十维拆分、能源管网、自动化物流、灾害、探索遗迹'],
         ['设计原则', '每个系统都有数据 / 状态 / 交互 / 反馈，不做纯装饰 UI（§69）']
       ])
     );
@@ -1037,6 +936,8 @@ const PANEL_DEFS: Record<string, PanelDef> = {
   inventory: inventoryPanel,
   build: buildPanel,
   craft: craftPanel,
+  // 畜牧 / 商店 / 设施详情（第二阶段，实现在 servicePanels.ts）
+  ...SERVICE_PANELS,
   tech: techPanel,
   eco: ecoPanel,
   village: villagePanel,

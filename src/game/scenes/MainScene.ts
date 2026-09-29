@@ -111,6 +111,16 @@ export class MainScene extends Phaser.Scene {
       acceptOrder: (orderId) => this.report(this.core.acceptOrder(orderId)),
       deliverOrder: (orderId) => this.report(this.core.deliverOrder(orderId)),
       research: (techId) => this.report(this.core.research(techId)),
+      buyAnimal: (animalId, homeId) => this.report(this.core.buyAnimal(animalId, homeId)),
+      sellAnimal: (animalId) => this.report(this.core.sellAnimal(animalId)),
+      cleanCoop: (buildingId) => this.report(this.core.cleanCoop(buildingId)),
+      feedCoop: (buildingId, itemId, count) => this.report(this.core.feedCoop(buildingId, itemId, count)),
+      upgradeBuilding: (buildingId) => this.report(this.core.upgradeBuilding(buildingId)),
+      removeBuilding: (buildingId) => this.report(this.core.removeBuilding(buildingId)),
+      buyItem: (itemId, count) => this.report(this.core.buyItem(itemId, count)),
+      fishAt: (tx, ty) => this.report(this.core.fishAt(tx, ty)),
+      collectOutput: (buildingId) => this.report(this.core.collectOutput(buildingId)),
+      storeItem: (buildingId, itemId, count) => this.report(this.core.storeItem(buildingId, itemId, count)),
       save: () => void this.core.save().then((r) => this.report(r)),
       load: () => void this.core.load().then((r) => this.report(r)),
       newGame: () => this.report(this.core.newGame()),
@@ -122,6 +132,10 @@ export class MainScene extends Phaser.Scene {
       listBuildOptions: () => this.core.buildOptions(),
       listCraftOptions: () => this.core.craftOptions(),
       listTechOptions: () => this.core.techOptions(),
+      listAnimalOptions: () => this.core.animalOptions(),
+      listShopOptions: () => this.core.shopOptions(),
+      nearbyBuildingInfo: () => this.core.nearbyBuildingInfo(),
+      listLivestockBuildings: () => this.core.listLivestockBuildings(),
       fastForward: (days) => this.report(this.core.fastForward(days))
     };
 

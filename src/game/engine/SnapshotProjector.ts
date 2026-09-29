@@ -28,6 +28,8 @@ export interface ProjectorDeps {
   technologies: Record<string, TechnologyDefinition>;
   /** 当前站点的上下文提示文本（"橡树 · 需要斧头"） */
   contextHint: () => string | null;
+  /** 当前目标地块：UI 需要坐标才能直接调用 fishAt / 建造确认 */
+  target: () => HUDStateSnapshot['target'];
   paused: () => boolean;
   buildMode: () => string | null;
   lastSavedAt: () => number;
@@ -76,6 +78,7 @@ export class SnapshotProjector {
       unlockedTech: [...state.unlockedTech],
       orders: state.activeOrders,
       contextHint: this.deps.contextHint(),
+      target: this.deps.target(),
       buildMode: this.deps.buildMode(),
       paused: this.deps.paused(),
       lastSavedAt: this.deps.lastSavedAt()

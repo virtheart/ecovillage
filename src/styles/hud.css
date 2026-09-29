@@ -875,6 +875,17 @@ body {
   color: #f2b0a3;
 }
 
+/* 站在建筑旁时出现的 ⓘ：打开设施详情（§23 升级 / 拆除 / 畜群） */
+.act-side--info {
+  border-color: rgba(156, 201, 124, 0.5);
+  color: var(--moss-bright);
+}
+
+/* 鱼竿对着水域时主动作键切成下竿（§16） */
+.act-main.fishing {
+  background: radial-gradient(circle at 40% 32%, rgba(198, 232, 244, 0.95), rgba(96, 160, 190, 0.95) 62%, rgba(52, 96, 122, 0.95));
+}
+
 /* 桌面键盘提示条 */
 .kbd-bar {
   order: 2;
@@ -1453,6 +1464,301 @@ body {
   margin-bottom: 8px;
 }
 
+/* ==========================================================================
+   第二阶段新增面板积木：畜牧 / 商店 / 设施详情
+   只复用上面的变量与原子（--glass/--line/--ink/--r-pill/--tap/--sab…），
+   移动端优先：所有可点元素 ≥44px，横向条带自己滚，竖屏单列。
+   ========================================================================== */
+
+.tagline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.tag {
+  font-size: 10.5px;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line);
+  background: var(--glass-3);
+  color: var(--ink-dim);
+  white-space: nowrap;
+}
+
+.tag--stage {
+  border-color: transparent;
+  background: rgba(126, 184, 214, 0.24);
+  color: #d3e8f4;
+}
+
+.tag--product {
+  background: rgba(110, 165, 92, 0.24);
+  color: var(--moss-bright);
+}
+
+.tag--ok {
+  background: rgba(124, 196, 106, 0.26);
+  color: #c4e6b7;
+}
+
+.tag--off {
+  background: rgba(220, 99, 80, 0.2);
+  color: #f0a89a;
+}
+
+/* 一栋畜舍 = 一张分组卡（§14 状态必须逐只可见） */
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 11px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--glass-3);
+}
+
+.group-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--sand);
+}
+
+.group-head .num {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.row.animal {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+/* 商店行：窄屏把"买 1 / 买 10"挤到第二行，保证按钮不被裁掉 */
+.row.shop {
+  flex-wrap: wrap;
+}
+
+.row.shop .main {
+  flex: 1 1 130px;
+}
+
+.row.shop .chips {
+  width: 100%;
+  justify-content: flex-end;
+}
+
+.a-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.a-head .tail {
+  flex: 0 0 auto;
+}
+
+.bars {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.stat-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.stat-bar .meter {
+  flex: 1 1 auto;
+}
+
+.sb-k {
+  font-size: 10.5px;
+  color: var(--ink-mute);
+  white-space: nowrap;
+}
+
+.sb-v {
+  min-width: 22px;
+  text-align: right;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.row .glyph {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--moss-bright);
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+/* 饲料横条：横向滚动容器必须带 .scrollable（utils/viewport.ts 依此放行 touchmove） */
+.chip-scroll {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
+  scrollbar-width: none;
+  max-width: 100%;
+  padding-bottom: 2px;
+}
+
+.chip-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.chip-feed {
+  flex: 0 0 auto;
+}
+
+.chip-feed .glyph {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  font-size: 10px;
+}
+
+.chip-nm {
+  font-size: 12px;
+}
+
+.chip-ct {
+  font-size: 10.5px;
+  color: var(--ink-mute);
+  font-variant-numeric: tabular-nums;
+}
+
+.feed-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.feed-go {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.feed-go .btn {
+  flex: 1 1 96px;
+}
+
+/* 数量步进器：三颗按钮都保证 ≥44px 触控面积 */
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  padding: 2px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line);
+  background: var(--glass-3);
+}
+
+.step-btn {
+  width: 44px;
+  height: 44px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink-dim);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.step-btn:active {
+  transform: scale(0.93);
+  background: var(--glass-4);
+}
+
+.step-btn.off {
+  opacity: 0.34;
+}
+
+.step-v {
+  min-width: 38px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 灰但可点：移动端必须能问出"为什么不行" */
+.btn.dim {
+  opacity: 0.58;
+}
+
+.btn--icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+/* 二次确认的武装修饰（出售活畜 / 拆除设施） */
+.btn.armed {
+  background: linear-gradient(180deg, #f0a89a, #c9553f);
+  border-color: transparent;
+  color: #2c0f09;
+}
+
+.b-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--glass-3);
+}
+
+.b-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.b-head .nm {
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.b-desc {
+  font-size: 11.5px;
+  color: var(--ink-mute);
+  line-height: 1.45;
+}
+
 /* ------------------------------------------------------------------ toast */
 
 .hud-toast {
@@ -1709,6 +2015,25 @@ body {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
     align-items: start;
+  }
+
+  /* 横屏/平板：一只动物摊成一行，纵向空间留给畜群列表 */
+  .row.animal {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
+  .a-head {
+    flex: 1 1 220px;
+  }
+
+  .row.animal .bars {
+    flex: 1 1 240px;
+  }
+
+  .group {
+    padding: 12px 14px 14px;
   }
 
   #hud-root .hud-right {

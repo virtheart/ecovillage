@@ -1,5 +1,5 @@
 import type { BuildingInstance, ItemCost } from '../types';
-import { GameEvent, SkillType } from '../types';
+import { GameEvent, SkillType, TerrainType } from '../types';
 import { TILE_SIZE } from '../constants';
 import { gameEmit, need, toast, type Definitions, type GameState, type WorldFacade } from '../state/GameState';
 import * as Inv from '../managers/InventoryManager';
@@ -19,6 +19,17 @@ const WETLAND_FILTER_RADIUS = 6;
 const TEARDOWN_REFUND = 0.5;
 /** 电网/水管连接半径（§22 智能电网之前按半径就近成网） */
 export const UTILITY_LINK_RADIUS = 10;
+
+/**
+ * §24 道路：place() 改写 tile.terrainType 之前记下原始地形，remove() 时还原。
+ * 与 BUILDING_FOOTPRINT_CACHE 一样属于运行态侧表，不进存档
+ * （存档的 tiles 本来就带改写后的 terrain，读档后道路仍然正确生效）。
+ */
+export const ROAD_ORIGINAL_TERRAIN = new Map<string, TerrainType>();
+
+function roadTileKey(tx: number, ty: number): string {
+  return `${tx},${ty}`;
+}
 
 export function roadAt(world: WorldFacade, tx: number, ty: number): 'none' | 'dirt' | 'stone' {
   const t = world.terrainAt(tx, ty);
@@ -52,8 +63,20 @@ export class BuildingSystem {
     B.deductCost(state, def);
     const inst = B.newBuildingInstance(def, uid('bld'), tx, ty, state.clock.day);
     state.addBuilding(inst, def);
-    for (const c of B.footprintCells(def, tx, ty)) {
-      world.setOccupancy(c.x, c.y, { kind: 'building', refId: inst.id });
+    const cells = B.footprintCells(def, tx, ty);
+    if (def.roadTerrain) {
+      // 道路只改 terrainType，不写 occupancy：occupancy=building 会让
+      // World.isWalkable() 判为不可通行，而 §24 的道路必须能走、roadAt() 读的正是 terrainType
+      for (const c of cells) {
+        const key = roadTileKey(c.x, c.y);
+        if (!ROAD_ORIGINAL_TERRAIN.has(key)) {
+          const before = world.terrainAt(c.x, c.y);
+          if (before) ROAD_ORIGINAL_TERRAIN.set(key, before);
+        }
+        world.setTerrain(c.x, c.y, def.roadTerrain);
+      }
+    } else {
+      for (const c of cells) world.setOccupancy(c.x, c.y, { kind: 'building', refId: inst.id });
     }
     state.filth.set(inst.id, 0);
     if (def.id === 'forest_reserve') {
@@ -75,6 +98,11 @@ export class BuildingSystem {
     for (const c of B.footprintCells(def, inst.tx, inst.ty)) {
       const occ = world.occupancyAt(c.x, c.y);
       if (occ?.refId === id) world.setOccupancy(c.x, c.y, null);
+      if (def.roadTerrain) {
+        const key = roadTileKey(c.x, c.y);
+        world.setTerrain(c.x, c.y, ROAD_ORIGINAL_TERRAIN.get(key) ?? TerrainType.Grass);
+        ROAD_ORIGINAL_TERRAIN.delete(key);
+      }
     }
     const refund: ItemCost[] = def.cost.map((c) => ({ itemId: c.itemId, count: Math.floor(c.count * TEARDOWN_REFUND) }));
     for (const r of refund) Inv.addItem(state, r.itemId, r.count);
@@ -132,13 +160,16 @@ export class BuildingSystem {
     return true;
   }
 
-  /** 找能容纳该动物的畜舍（含空位） */
+  /** 找能容纳该动物的畜舍（§14 多物种：逐物种上限 + 总床位双重约束） */
   findCoopFor(state: GameState, defs: Definitions, animalDefId: string, avoid?: BuildingInstance): BuildingInstance | null {
     for (const b of state.buildings.values()) {
       if (b.id === avoid?.id) continue;
       const def = defs.buildings[b.defId];
-      if (!def?.animalCapacity || def.animalCapacity.animalId !== animalDefId) continue;
-      if (b.animals.length < B.animalCapacityOf(def, b.level)) return b;
+      if (!def) continue;
+      const speciesCap = B.speciesCapacityOf(def, animalDefId, b.level);
+      if (speciesCap <= 0) continue;
+      if (b.animals.length >= B.totalCapacityOf(def, b.level)) continue;
+      if (B.speciesOccupants(b, state, animalDefId) < speciesCap) return b;
     }
     return null;
   }
@@ -258,6 +289,9 @@ function jobOfBuilding(defId: string): string {
     case 'fish_pond':
       return '渔夫';
     case 'chicken_coop':
+    case 'duck_pond':
+    case 'sheep_pen':
+    case 'pigsty':
     case 'barn':
     case 'animal_corral':
       return '牧民';

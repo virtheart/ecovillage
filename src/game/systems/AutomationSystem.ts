@@ -1,4 +1,5 @@
 import type { BuildingInstance } from '../types';
+import { isHousingBuilding } from '../types';
 import { toast, type GameState } from '../state/GameState';
 import * as B from '../entities/Building';
 import type { DayContext } from './DayScheduler';
@@ -58,7 +59,7 @@ export class AutomationSystem {
     let moved = 0;
     for (const b of state.buildings.values()) {
       const def = ctx.defs.buildings[b.defId];
-      if (!def?.animalCapacity) continue;
+      if (!def || !isHousingBuilding(def)) continue;
       if (!this.autoFeedingActive(state, b)) continue;
       for (const slot of [...b.inventory]) {
         if (slot.count < 4) continue;

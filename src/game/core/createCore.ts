@@ -4,6 +4,7 @@ import {
   TerrainType,
   ToolType,
   type BuildingDefinition,
+  type BuildingInstance,
   type ClockState,
   type OrderDefinition,
   type ResourceNode,
@@ -27,7 +28,12 @@ import { EcologySystem } from '../systems/EcologySystem';
 import { createDayContext, DayScheduler, type DayContext } from '../systems/DayScheduler';
 import { adaptEcology, adaptTime, adaptWater, adaptWeather } from './Facades';
 import { speedMultiplierAt } from '../systems/BuildingSystem';
-import { canPlace as canPlaceOn } from '../entities/Building';
+import {
+  canPlace as canPlaceOn,
+  housingSlotsAtLevel,
+  speciesOccupants
+} from '../entities/Building';
+import { isHousingBuilding } from '../types';
 import { AutoSave, hasAnySave, loadGame, saveGame } from '../systems/SaveSystem';
 import { SnapshotProjector } from '../engine/SnapshotProjector';
 import { TargetSelector, type WorkTarget } from '../engine/TargetSelector';
@@ -41,13 +47,22 @@ import {
   ORDERS,
   RECIPES,
   RESOURCE_NODES,
-  TECHNOLOGIES
+  TECHNOLOGIES,
+  TOOLS
 } from '../data';
 import type { CoreDefs, CoreView, GameCoreAPI } from '../GameCoreAPI';
-import type { HUDStateSnapshot, ToastKind } from '../../ui/contract';
+import type {
+  AnimalOption,
+  BuildingInfoView,
+  HUDStateSnapshot,
+  ShopItemOption,
+  ToastKind
+} from '../../ui/contract';
 import type { WorkOutcome } from '../GameCoreAPI';
 
 const SEED_KEY = 'ecovillage.worldSeed';
+/** 设施面板的"就近建筑"判定半径（tile）：超出就不该把远处的建筑当成当前目标 */
+const NEARBY_BUILDING_TILES = 4;
 
 const ORDERS_BY_ID: Record<string, OrderDefinition> = Object.fromEntries(
   ORDERS.map((o) => [o.id, o])
@@ -433,6 +448,8 @@ export class GameCore implements GameCoreAPI {
           ? { ok: true, sfx: 'water', popup: { text: '水壶满了', ...here } }
           : { ok: false, toast: { message: '这里没有水可打', kind: 'warn' as ToastKind } };
       }
+      case 'fish':
+        return this.fishAt(tx, ty);
       case 'fertilize': {
         const itemId = pickFertilizer(this.state.player.inventory);
         if (!itemId) return { ok: false, sfx: 'error', toast: { message: '没有堆肥或化肥', kind: 'warn' as ToastKind } };
@@ -492,6 +509,11 @@ export class GameCore implements GameCoreAPI {
   /** 把畜舍/仓库缓存里的产物搬进玩家背包 */
   private drainStorage(tx: number, ty: number): number {
     const building = this.state.buildingAt(tx, ty);
+    return building ? this.drainStorageById(building.id) : 0;
+  }
+
+  private drainStorageById(buildingId: string): number {
+    const building = this.state.buildings.get(buildingId);
     if (!building) return 0;
     let moved = 0;
     for (const stack of [...building.inventory]) {
@@ -619,6 +641,299 @@ export class GameCore implements GameCoreAPI {
   }
 
   // -------------------------------------------------------------------------
+  // 畜牧 / 商店 / 建筑管理
+  // 第一版这些系统都已实现，但没有任何调用入口，玩家点不到；这里补上接口。
+  // -------------------------------------------------------------------------
+
+  buyAnimal(animalId: string, homeBuildingId: string | null): WorkOutcome {
+    const inst = this.ctx.animals.buy(this.ctx, animalId, homeBuildingId);
+    if (!inst) return { ok: false, sfx: 'error' };
+    return {
+      ok: true,
+      sfx: 'cluck',
+      animate: true,
+      popup: { text: `+1 ${ANIMALS[animalId]?.name ?? animalId}`, ...this.playerTile() }
+    };
+  }
+
+  sellAnimal(animalId: string): WorkOutcome {
+    const price = this.ctx.animals.sell(this.ctx, animalId);
+    if (price <= 0) return { ok: false, sfx: 'error', toast: { message: '这只已经不在栏里了', kind: 'warn' as ToastKind } };
+    return {
+      ok: true,
+      sfx: 'coin',
+      toast: { message: `卖出换回 ${price} 金币`, kind: 'good' as ToastKind }
+    };
+  }
+
+  cleanCoop(buildingId: string): WorkOutcome {
+    const ok = this.ctx.animals.cleanCoop(this.ctx, buildingId);
+    return ok
+      ? { ok: true, sfx: 'till', toast: { message: '粪便铲进堆肥了', kind: 'good' as ToastKind } }
+      : { ok: false, sfx: 'error' };
+  }
+
+  feedCoop(buildingId: string, itemId: string, count: number): WorkOutcome {
+    const building = this.state.buildings.get(buildingId);
+    if (!building) return { ok: false, toast: { message: '畜舍不存在', kind: 'warn' as ToastKind } };
+    const owned = Inv.count(this.state, itemId);
+    const want = Math.min(count, owned);
+    if (want <= 0) return { ok: false, sfx: 'error', toast: { message: `没有${ITEMS[itemId]?.name ?? itemId}`, kind: 'warn' as ToastKind } };
+    Inv.removeItem(this.state, itemId, want);
+    const added = this.ctx.buildings.addToBuilding(building, itemId, want);
+    // 槽位装不下的部分要退还，不能凭空吞掉玩家的料
+    if (added < want) Inv.addItem(this.state, itemId, want - added);
+    return added > 0
+      ? { ok: true, sfx: 'plant', toast: { message: `补进 ${added} 份饲料`, kind: 'good' as ToastKind } }
+      : { ok: false, toast: { message: '饲料槽满了', kind: 'info' as ToastKind } };
+  }
+
+  storeItem(buildingId: string, itemId: string, count: number): WorkOutcome {
+    return this.feedCoop(buildingId, itemId, count);
+  }
+
+  upgradeBuilding(buildingId: string): WorkOutcome {
+    const building = this.state.buildings.get(buildingId);
+    const before = building?.level ?? 0;
+    const ok = this.ctx.buildings.upgrade(this.ctx, buildingId);
+    if (!ok) return { ok: false, sfx: 'error' };
+    return {
+      ok: true,
+      sfx: 'build',
+      toast: { message: `升级到 Lv.${before + 1}`, kind: 'good' as ToastKind }
+    };
+  }
+
+  removeBuilding(buildingId: string): WorkOutcome {
+    const ok = this.ctx.buildings.remove(this.ctx, buildingId);
+    this.refreshEcology();
+    return ok
+      ? { ok: true, sfx: 'build', toast: { message: '已拆除，退回部分材料', kind: 'good' as ToastKind } }
+      : { ok: false, sfx: 'error' };
+  }
+
+  buyItem(itemId: string, count: number): WorkOutcome {
+    const ok = this.ctx.economy.buy(this.ctx, itemId, count);
+    if (!ok) return { ok: false, sfx: 'error' };
+    return {
+      ok: true,
+      sfx: 'coin',
+      toast: { message: `买入 ${ITEMS[itemId]?.name ?? itemId} ×${count}`, kind: 'good' as ToastKind }
+    };
+  }
+
+  /** §16 钓鱼：鱼竿点水域，钓获直接入包，并消耗鱼群存量 */
+  fishAt(tx: number, ty: number): WorkOutcome {
+    const tile = this.world.getTile(tx, ty);
+    if (!tile || (tile.terrainType !== TerrainType.River && tile.terrainType !== TerrainType.Lake)) {
+      return { ok: false, toast: { message: '这里没有水', kind: 'info' as ToastKind } };
+    }
+    if (!this.ctx.player.useStaminaOrKick(6)) {
+      return { ok: false, sfx: 'error' };
+    }
+    const caught = this.ctx.animals.catchWildFish(this.ctx, tx, ty);
+    if (caught.length === 0) {
+      return { ok: true, sfx: 'water', toast: { message: '今天没咬钩，鱼群可能被打空了', kind: 'info' as ToastKind } };
+    }
+    for (const c of caught) Inv.addItem(this.state, c.itemId, c.count);
+    const text = caught.map((c) => `${ITEMS[c.itemId]?.name ?? c.itemId}×${c.count}`).join(' ');
+    return { ok: true, sfx: 'harvest', animate: true, popup: { text, tx, ty } };
+  }
+
+  animalOptions(): AnimalOption[] {
+    if (!this.started) return [];
+    const out: AnimalOption[] = [];
+    // 无舍散养的判定与 AnimalSystem.buy 同源：玩家身边 4 格内要有水
+    const pt = this.playerTile();
+    const freeRangeOk = this.world.tilesInRadius(pt.tx, pt.ty, 4).some((t) => t.hasWater);
+    for (const def of Object.values(ANIMALS)) {
+      const home = this.ctx.buildings.findCoopFor(this.state, this.definitions(), def.id);
+      const affordable = this.state.player.gold >= def.basePrice;
+      const placeable = home !== null || freeRangeOk;
+      out.push({
+        animalId: def.id,
+        name: def.name,
+        price: def.basePrice,
+        description: `${def.name}：每 ${def.produceEveryDays} 天产 ${ITEMS[def.product.itemId]?.name ?? def.product.itemId}`,
+        productLabel: ITEMS[def.product.itemId]?.name ?? def.product.itemId,
+        affordable,
+        homeBuildingId: home?.id ?? null,
+        homeLabel: home ? (BUILDINGS[home.defId]?.name ?? home.defId) : null,
+        canBuy: affordable && placeable,
+        reason: !affordable
+          ? `金币不足（需 ${def.basePrice}）`
+          : !placeable
+            ? `还没有可容纳${def.name}的畜舍`
+            : undefined
+      });
+    }
+    return out;
+  }
+
+  /** 货架：种子、工具与工业基础料，保证玩家不必为了一个零件去赌采集运气（§28） */
+  shopOptions(): ShopItemOption[] {
+    if (!this.started) return [];
+    const stocked = [
+      ...Object.values(CROPS).map((c) => c.seedItemId),
+      // ToolDefinition 没有 itemId 字段（契约缺口），物品 id 是 camelCase→snake_case 的约定
+      ...Object.values(TOOLS).map((t) => t.id.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)),
+      'plank', 'board', 'beam', 'iron', 'glass', 'machine_part', 'circuit', 'fertilizer', 'compost'
+    ];
+    const out: ShopItemOption[] = [];
+    for (const itemId of new Set(stocked)) {
+      const def = ITEMS[itemId];
+      if (!def) continue;
+      const price = Math.round(this.ctx.economy.priceOf(this.ctx, itemId) * 1.3);
+      out.push({
+        itemId,
+        name: def.name,
+        category: def.category,
+        price,
+        affordable: this.state.player.gold >= price,
+        owned: Inv.count(this.state, itemId)
+      });
+    }
+    return out.sort((a, b) => a.category.localeCompare(b.category) || a.price - b.price);
+  }
+
+  nearbyBuildingInfo(): BuildingInfoView | null {
+    if (!this.started) return null;
+    const target = this.selector.current();
+    const building =
+      this.state.buildingAt(target.tx, target.ty) ??
+      this.nearestBuilding(NEARBY_BUILDING_TILES);
+    return building ? this.buildingInfo(building) : null;
+  }
+
+  listLivestockBuildings(): BuildingInfoView[] {
+    if (!this.started) return [];
+    return [...this.state.buildings.values()]
+      .filter((b) => {
+        const def = BUILDINGS[b.defId];
+        return def ? isHousingBuilding(def) : false;
+      })
+      .map((b) => this.buildingInfo(b));
+  }
+
+  /** 把成品从任意储物/生产建筑取回背包（远程操作，移动端不必每次都跑一趟） */
+  collectOutput(buildingId: string): WorkOutcome {
+    const moved = this.drainStorageById(buildingId);
+    return moved > 0
+      ? { ok: true, sfx: 'harvest', toast: { message: `取回 ${moved} 件产物`, kind: 'good' as ToastKind } }
+      : { ok: false, toast: { message: '这里暂时没有可取的产物', kind: 'info' as ToastKind } };
+  }
+
+  private buildingInfo(building: BuildingInstance): BuildingInfoView {
+    const def = BUILDINGS[building.defId];
+    const animals = building.animals
+      .map((id) => this.state.animals.get(id))
+      .filter((a): a is NonNullable<typeof a> => Boolean(a && a.alive))
+      .map((a) => ({
+        id: a.id,
+        animalId: a.defId,
+        name: a.name,
+        stage: a.stage,
+        health: Math.round(a.health * 100),
+        hunger: Math.round(a.hunger * 100),
+        mood: Math.round(a.mood * 100),
+        produceIn: Math.max(0, Math.round(a.produceIn)),
+        alive: a.alive
+      }));
+    const slots = def ? housingSlotsAtLevel(def, building.level) : [];
+    const filth = this.state.filth.get(building.id) ?? 0;
+    return {
+      id: building.id,
+      defId: building.defId,
+      name: `${def?.name ?? building.defId} Lv.${building.level}`,
+      description: def?.description ?? '',
+      level: building.level,
+      powered: building.powered,
+      needsPower: (def?.energyConsumption ?? 0) > 0,
+      energyUse: def?.energyConsumption ?? 0,
+      waterUse: def?.waterConsumption ?? 0,
+      workers: def?.workersRequired ?? 0,
+      animals,
+      stock: building.inventory.map((s) => ({
+        itemId: s.itemId,
+        label: ITEMS[s.itemId]?.name ?? s.itemId,
+        count: s.count
+      })),
+      upgradeCost: [{ label: '金币', have: Math.floor(this.state.player.gold), need: this.upgradeCost(building) }],
+      canUpgrade: this.state.player.gold >= this.upgradeCost(building),
+      refund: (def?.cost ?? []).map((c) => ({
+        label: ITEMS[c.itemId]?.name ?? c.itemId,
+        count: Math.floor(c.count * 0.5)
+      })),
+      capacityLabel: this.capacityLabelFor(building, def, slots),
+      cleanliness: slots.length > 0 ? Math.round(clamp01(1 - filth) * 100) : null,
+      feedOptions: this.feedOptionsFor(def)
+    };
+  }
+
+  /** 饲料候选：背包里带 feedValue 的物品（§14 谷物→鸡→蛋的循环入口） */
+  private feedOptionsFor(def: BuildingDefinition | undefined): { itemId: string; label: string; owned: number }[] {
+    if (!def?.animalCapacity && !def?.animalSpecies) return [];
+    const out: { itemId: string; label: string; owned: number }[] = [];
+    for (const stack of this.state.player.inventory) {
+      const item = ITEMS[stack.itemId];
+      if (!item?.feedValue || stack.count <= 0) continue;
+      out.push({ itemId: stack.itemId, label: item.name, owned: stack.count });
+    }
+    return out.sort((a, b) => b.owned - a.owned);
+  }
+
+  /** 多物种畜舍要逐物种报"在册/上限"，只报主物种会让鸭塘里的鹅看不见位置 */
+  private capacityLabelFor(
+    building: BuildingInstance,
+    def: BuildingDefinition | undefined,
+    slots: { animalId: string; max: number }[]
+  ): string | null {
+    if (!def) return null;
+    if (slots.length > 0) {
+      return slots
+        .map((s) => {
+          const name = ITEMS[`live_${s.animalId}`]?.name ?? ANIMALS[s.animalId]?.name ?? s.animalId;
+          return `${name} ${speciesOccupants(building, this.state, s.animalId)}/${s.max}`;
+        })
+        .join('　');
+    }
+    if (def.storageCapacity) return `库存槽 ${building.inventory.length}/${def.storageCapacity}`;
+    if (def.residentCapacity) return `床位 ${building.residents.length}/${def.residentCapacity}`;
+    return null;
+  }
+
+  private upgradeCost(building: BuildingInstance): number {
+    return 120 * building.level;
+  }
+
+  private nearestBuilding(maxTiles: number): BuildingInstance | undefined {
+    const px = this.state.player.px;
+    const py = this.state.player.py;
+    let best: BuildingInstance | undefined;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (const b of this.state.buildings.values()) {
+      const def = BUILDINGS[b.defId];
+      const cx = (b.tx + (def?.width ?? 2) / 2) * TILE_SIZE;
+      const cy = (b.ty + (def?.height ?? 2) / 2) * TILE_SIZE;
+      const d = Math.hypot(cx - px, cy - py) / TILE_SIZE;
+      // 不设上限的话，村庄另一头的仓库也会被当成"身边的建筑"，设施面板会莫名跳变
+      if (d > maxTiles) continue;
+      if (d < bestDist) {
+        bestDist = d;
+        best = b;
+      }
+    }
+    return best;
+  }
+
+  private playerTile(): { tx: number; ty: number } {
+    return {
+      tx: Math.floor(this.state.player.px / TILE_SIZE),
+      ty: Math.floor(this.state.player.py / TILE_SIZE)
+    };
+  }
+
+  // -------------------------------------------------------------------------
   // 存档
   // -------------------------------------------------------------------------
 
@@ -692,6 +1007,20 @@ export class GameCore implements GameCoreAPI {
       recipes: RECIPES,
       technologies: TECHNOLOGIES,
       contextHint: () => this.contextHint(),
+      target: () => {
+        if (!this.started) return null;
+        const t = this.selector.current();
+        const tile = this.world.getTile(t.tx, t.ty);
+        const terrain = tile?.terrainType ?? null;
+        return {
+          tx: t.tx,
+          ty: t.ty,
+          terrain,
+          water: terrain === TerrainType.River || terrain === TerrainType.Lake,
+          inRange: t.inRange,
+          occupancy: t.occupancy?.kind ?? null
+        };
+      },
       paused: () => this.paused,
       buildMode: () => this.buildMode,
       lastSavedAt: () => this.autoSave?.lastSavedAt() ?? 0
@@ -707,6 +1036,10 @@ export class GameCore implements GameCoreAPI {
     if (!occ) {
       const tile = this.world.getTile(target.tx, target.ty);
       if (!tile) return null;
+      if (tile.terrainType === TerrainType.River || tile.terrainType === TerrainType.Lake) {
+        return '水域 · 换鱼竿可钓鱼';
+      }
+      if (tile.terrainType === TerrainType.Wetland) return '湿地 · 可采芦苇';
       return tile.terrainType === TerrainType.Farmland ? '已开荒 · 可播种' : '空地 · 锄头可开荒';
     }
     const verb = chooseVerb(this.verbContext(target));
@@ -792,6 +1125,7 @@ export class GameCore implements GameCoreAPI {
       unlockedTech: state ? [...state.unlockedTech] : [],
       orders: state?.activeOrders ?? [],
       contextHint: null,
+      target: null,
       buildMode: null,
       paused: false,
       lastSavedAt: 0
