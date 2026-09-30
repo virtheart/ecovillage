@@ -245,6 +245,41 @@ function emptySkills(): Record<SkillType, number> {
   return skills;
 }
 
+/**
+ * 村庄聚合状态的唯一出处：开局用它，读档也用它兜缺字段。
+ * 两处各写一份的话，加一个 VillageState 字段就会漏一处，漏在存档上就是读档即崩。
+ */
+function villageDefaults(): VillageState {
+  return {
+    population: 0,
+    happiness: {
+      food: 0.5,
+      housing: 0.5,
+      health: 0.6,
+      safety: 0.5,
+      nature: 0.7,
+      social: 0.3,
+      entertainment: 0.3,
+      income: 0.5,
+      environment: 0.7,
+      workload: 0.6
+    },
+    supply: {},
+    demand: {},
+    prices: {},
+    energy: {
+      produced: 0,
+      consumed: 0,
+      stored: 0,
+      capacity: 0,
+      renewableShare: 0,
+      sources: [],
+      brownout: []
+    },
+    water: { clean: 0.65, waste: 0.05, reservoir: 0.5, demand: 0, treatCapacity: 0 }
+  };
+}
+
 export function timeOfDayFor(hour: number): TimeOfDay {
   if (hour < 6) return TimeOfDay.Night;
   if (hour < 8) return TimeOfDay.Dawn;
@@ -441,7 +476,12 @@ class GameStateStore implements GameState {
     this.buildings = new Map(data.buildings.map((b) => [b.id, b]));
     this.resources = new Map(data.resources.map((r) => [r.id, r]));
     this.npcs = new Map(data.npcs.map((n) => [n.id, n]));
-    this.village = data.village;
+    this.village = { ...villageDefaults(), ...data.village };
+    // 旧存档里没有的字段（电网实况、限点名册、耗水与净化额度）必须补成可读的空状态，
+    // 否则读档后 HUD 一渲染 sources/brownout 就炸 —— 存档是外部输入，按边界数据校验。
+    this.village.energy = { ...villageDefaults().energy, ...data.village?.energy };
+    this.village.water = { ...villageDefaults().water, ...data.village?.water };
+    this.village.happiness = { ...villageDefaults().happiness, ...data.village?.happiness };
     this.eco = {
       metrics: data.eco,
       score: scoreFromMetrics(data.eco),
@@ -532,34 +572,7 @@ export function freshGameState(seed: number): GameState {
     reputation: 0,
     techLevel: 0
   };
-  state.village = {
-    population: 0,
-    happiness: {
-      food: 0.5,
-      housing: 0.5,
-      health: 0.6,
-      safety: 0.5,
-      nature: 0.7,
-      social: 0.3,
-      entertainment: 0.3,
-      income: 0.5,
-      environment: 0.7,
-      workload: 0.6
-    },
-    supply: {},
-    demand: {},
-    prices: {},
-    energy: {
-      produced: 0,
-      consumed: 0,
-      stored: 0,
-      capacity: 0,
-      renewableShare: 0,
-      sources: [],
-      brownout: []
-    },
-    water: { clean: 0.65, waste: 0.05, reservoir: 0.5, demand: 0, treatCapacity: 0 }
-  };
+  state.village = villageDefaults();
   const baseMetrics: EcoReport['metrics'] = {
     airQuality: 0.75,
     waterQuality: 0.7,
