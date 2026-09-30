@@ -109,3 +109,31 @@ tile 差量与压缩是前置工作，不是优化项。
 - **iOS Safari / Android 真机**：M1 前仍未实测（第三阶段就欠着）。
 - 现有 UI 面板全部直读 `core.snapshot()`：M1 要改成"服务端下发 → 客户端投影"，
   这条会碰到 `src/ui` 与 `MainScene` 的边界，工作量别低估。
+
+---
+
+## 7. M1 实测进度（数字都是跑出来的，不是估计）
+
+已验通（真 Postgres + 真服务端 + 常驻探针 `scripts/net-e2e.ts`，`exit=0`）：
+注册/登录、`welcome` 带回 64 字符 token、凭 token 走 `hello` 自动回世界且 seed 一致、
+服务端独占时钟（day 1→4）、存档落库（`worlds.save_payload` 808 KB）。
+玩法侧由 `scripts/net-gameplay.ts` 验：买入→翻土→播种→卖出全部由服务端裁决，
+gold 250→247→249 对得上，未知 op 在消息校验层被拒。
+
+修掉的两个真问题：
+- **差量基线竞态**：`greet` 里 priming 排在 `await buildFullSnapshot()` 之后，
+  循环可能在其间 tick 一次，空基线就把整张资源表当"首次变更"广播。表现为同一条链路
+  有时首包 143 B、有时 126 KB。现在 `core.boot()` 完立刻 prime，首包稳定 143~232 B。
+- **ws 未压缩**：`worldFull` 裸 JSON 1.66~1.75 MB。已开 permessage-deflate
+  （threshold 1024）。压缩增益的实际字节数**尚未测到**——`ws` 在 `message` 事件前就解压了，
+  要测得在 socket 层取帧长，是下一步。
+
+待办（M1 未完项）：
+1. 浏览器端真跑：登录门 → 世界渲染 → 点地干活 → 刷新自动回村 → 拔服务端看"正在重连"。
+   这是 M1 验收第 1/5 条，目前只有裸 ws 探针证据，**没有浏览器证据**。
+2. 现有 4 条 CDP 探针（survival / tap-to-act / action-consistency）是直连本地核心的，
+   场景切成 RemoteCore 后必须重做驱动入口——对应验收第 6 条，现在不成立。
+3. 过天后一包 ~118 KB 的全量资源差量：`ForestrySystem` 每天给每个节点 `ageDays+1`
+   并重算 `stage`，需要查清为什么签名整批变了（可能真变了，也可能是 idle 植物/野花的
+   批量死亡），稳态差量守卫我试写但写坏了已回退，重做。
+4. `SAVE_VERSION` 不匹配现在等于丢档，需要显式迁移策略。

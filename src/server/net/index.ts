@@ -34,6 +34,8 @@ const HANDSHAKE_TIMEOUT_MS = 15_000;
 const KEEPALIVE_PING_MS = 15_000;
 /** 多久彻底没回声就判定掉线（pong 由 ws 客户端自动回，不需要应用层配合） */
 const IDLE_TIMEOUT_MS = 60_000;
+/** 小于这个字节数的帧不压缩：deflate 有固定开销，小帧压了反而更大 */
+const WDEFLATE_THRESHOLD_BYTES = 1024;
 /** 扫描上面两条超时的周期 */
 const SWEEP_INTERVAL_MS = 5_000;
 /** 握手阶段允许的失败尝试次数，超过就关连接（挡在线爆破） */
@@ -71,7 +73,13 @@ async function main(): Promise<void> {
 
   const connections = new Set<ConnectionState>();
   const server = http.createServer((req, res) => void handleHttp(req, res, db, worlds, loop, log));
-  const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
+  // 浏览器原生支持 permessage-deflate：worldFull 是 9216 格重复度极高的 JSON，
+  // 开压缩比 ourselves 先做 tile 编码收益来得快（threshold 以下的小包不压，避免负收益）。
+  const wss = new WebSocketServer({
+    noServer: true,
+    maxPayload: MAX_MESSAGE_BYTES,
+    perMessageDeflate: { threshold: WDEFLATE_THRESHOLD_BYTES }
+  });
 
   server.on('upgrade', (req, socket, head) => {
     const path = (req.url ?? '').split('?')[0]?.split('#')[0] ?? '';

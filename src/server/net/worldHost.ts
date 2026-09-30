@@ -217,6 +217,7 @@ export class HostedWorld {
     if (!row) row = await deps.repo.create(identity.userId);
     const host = new HostedWorld(deps, identity, row.id, row.seed);
     const mode = await host.core.boot();
+    host.primeDiffer();
     if (row.hasSave && mode === 'new') {
       // 有档却读不出来：冻结写盘，只把情况如实告诉连接方
       host.payloadUnreadable = true;
@@ -273,9 +274,7 @@ export class HostedWorld {
     }
     link.send({ t: 'worldFull', seq: this.nextSeq(), seed: full.seed, snapshot: full.snapshot });
     // 差量基线要在 worldFull 之后建立：否则第一批差量会把客户端刚拿到的东西再发一遍
-    this.tileDiffer.prime(this.core.view.world);
-    this.pendingTiles.clear();
-    this.stateDiffer.patch(this.core.view.state);
+    this.primeDiffer();
     const clock = this.core.view.clock;
     this.lastDay = clock.day;
     this.lastSeason = clock.season;
@@ -468,9 +467,23 @@ export class HostedWorld {
       previous.dispose();
     }
     await this.core.boot();
+    this.primeDiffer();
     this.dirty = false;
     this.moveIntent = null;
     this.walk = null;
+  }
+
+  /**
+   * 建立差量基线：必须在 core.boot() 之后、任何一次循环 tick 之前。
+   * 空基线下第一次 patch() 会把整张资源表当成"首次变更"广播（实测一包 126 KB /
+   * 1610 个节点），而且 greet 里 await 全量快照期间循环可能已经 tick 过一次，
+   * 所以只在 greet 末尾 prime 是竞态：有时首包 143B，有时 126KB。boot 完立刻 prime
+   * 才是确定性的。
+   */
+  primeDiffer(): void {
+    this.tileDiffer.prime(this.core.view.world);
+    this.pendingTiles.clear();
+    this.stateDiffer.patch(this.core.view.state);
   }
 
   private async greetEveryone(): Promise<void> {
