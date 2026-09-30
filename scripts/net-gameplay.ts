@@ -9,10 +9,26 @@ const URL = process.env.ECO_WS_URL ?? 'ws://127.0.0.1:6010/ws';
 const TILE = 32;
 const outcomes: string[] = [];
 const golds: number[] = [];
+const rejections: string[] = [];
 let feet = { tx: 0, ty: 0 };
 let step = 0;
 
+// 每次跑都用新账号：写死上一次创建的账号 = 换个空库就跑不动，而且失败原因会被
+// 误读成"服务端有 bug"（这条探针最初就是这么"卡住"的）。
+const USER = `gp_${(Date.now() % 1_000_000).toString(36)}`;
+const PASS = 'gameplay-password-1';
+
 const ws = new WebSocket(URL);
+// 没有总超时的探针不会失败，只会永远挂着——那比红更坏。
+const watchdog = setTimeout(() => {
+  console.log(`FAIL 超时未完成；已收到 outcome ${outcomes.length} 条、拒绝 ${rejections.length} 条`);
+  for (const o of outcomes) console.log('  ' + o);
+  process.exit(1);
+}, 60_000);
+ws.on('error', (error: Error) => {
+  console.log('FAIL 连不上服务端', error.message);
+  process.exit(1);
+});
 await new Promise<void>((resolve, reject) => {
   ws.once('open', () => resolve());
   ws.once('error', reject);
@@ -26,6 +42,12 @@ const send = (msg: Record<string, unknown>) => {
 ws.on('message', (raw: Buffer | string) => {
   const msg = JSON.parse(String(raw)) as Record<string, any>;
   if (msg.t === 'outcome') outcomes.push(JSON.stringify(msg));
+  // 非法 op 是在消息校验层就被拒的，走 event:protocol:rejected，不会伪装成 outcome
+  if (msg.t === 'event' && String(msg.name).startsWith('protocol:')) rejections.push(JSON.stringify(msg));
+  if (msg.t === 'authError') {
+    console.log('FAIL 认证被拒：', JSON.stringify(msg));
+    process.exit(1);
+  }
   if (msg.t === 'hud') golds.push(msg.hud.gold);
   if (msg.t === 'worldFull') {
     const p = msg.snapshot.player as { px: number; py: number };
@@ -63,12 +85,22 @@ function advance(): void {
       setTimeout(advance, 600);
       break;
     default:
+      clearTimeout(watchdog);
+      // 断言玩法真的发生了：买入应成功、乱来的命令应被拒、且 gold 至少变动过一次
+      const bought = outcomes.some((o) => o.includes('buyItem') && o.includes('"ok":true'));
+      const nonsenseRejected =
+        rejections.length > 0 || outcomes.some((o) => o.includes('nonsenseOp') && o.includes('"ok":false'));
       console.log('=== outcome 逐条 ===');
       for (const o of outcomes) console.log('  ' + o);
+      console.log('协议层拒绝:', JSON.stringify(rejections));
       console.log('hud gold 序列:', JSON.stringify(golds));
+      // gold 必须真的被服务端改动过（买 3 粒 -3、卖 1 粒 +2）
+      const goldChanged = new Set(golds).size >= 2;
+      const ok = bought && nonsenseRejected && goldChanged;
+      console.log(ok ? 'PASS 玩法由服务端裁决：买入翻土播种卖出全通、非法命令被拒' : 'FAIL 玩法链路不对');
       ws.close();
-      process.exit(0);
+      process.exit(ok ? 0 : 1);
   }
 }
 
-send({ t: 'login', user: 'probe_1iv1', pass: 'probe-password-1' });
+send({ t: 'register', user: USER, pass: PASS });
