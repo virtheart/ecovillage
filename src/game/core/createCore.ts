@@ -52,7 +52,7 @@ import {
   TECHNOLOGIES,
   TOOLS
 } from '../data';
-import type { CoreDefs, CoreView, GameCoreAPI } from '../GameCoreAPI';
+import type { CoreDefs, CoreEnv, CoreView, GameCoreAPI } from '../GameCoreAPI';
 import type {
   AnimalOption,
   BuildingInfoView,
@@ -104,6 +104,21 @@ const WEATHER_INTENSITY: Record<string, number> = {
  * 集成核心：唯一同时认识世界、玩法系统、存档与视图需求的地方。
  * MainScene 只调这里；玩法系统只认 DayContext；日结算顺序由 DayScheduler 负责。
  */
+/** 浏览器默认环境：种子进 localStorage，存档用 SaveSystem 自己的回落链 */
+export const browserEnv: CoreEnv = {
+  readSeed(): number | null {
+    const stored = Number(localStorage.getItem(SEED_KEY));
+    return Number.isFinite(stored) && stored > 0 ? stored : null;
+  },
+  writeSeed(seed: number): void {
+    localStorage.setItem(SEED_KEY, String(seed));
+  },
+  clearSeed(): void {
+    localStorage.removeItem(SEED_KEY);
+  },
+  autoSave: true
+};
+
 export class GameCore implements GameCoreAPI {
   readonly defs: CoreDefs = {
     crops: CROPS,
@@ -134,7 +149,7 @@ export class GameCore implements GameCoreAPI {
   private started = false;
   private passiveCursor = 0;
 
-  constructor() {
+  constructor(private readonly env: CoreEnv = browserEnv) {
     // 玩法系统通过 gameEmit 说话，这里把它们接到 Phaser 事件总线
     setEventEmitter((event, payload) => emit(event, payload));
   }
@@ -197,7 +212,7 @@ export class GameCore implements GameCoreAPI {
       ecology: adaptEcology(this.ecology, this.definitions())
     });
 
-    const saved = (await hasAnySave()) ? await loadGame(SAVE_SLOT_AUTO) : null;
+    const saved = (await hasAnySave(this.env.store)) ? await loadGame(SAVE_SLOT_AUTO, this.env.store) : null;
     if (saved) this.applySnapshot(saved);
     else this.openNewWorld();
 
@@ -205,8 +220,11 @@ export class GameCore implements GameCoreAPI {
     this.bindClock();
     this.wireClock();
 
-    this.autoSave = new AutoSave(() => this.buildSaveSnapshot(), SAVE_SLOT_AUTO);
-    this.autoSave.onError((error) => {
+    this.autoSave =
+      this.env.autoSave === false
+        ? null
+        : new AutoSave(() => this.buildSaveSnapshot(), SAVE_SLOT_AUTO, this.env.store);
+    this.autoSave?.onError((error) => {
       emit(GameEvent.Toast, { message: `自动存档失败：${error.message}`, kind: 'warn' as ToastKind });
     });
     return saved ? 'loaded' : 'new';
@@ -269,10 +287,10 @@ export class GameCore implements GameCoreAPI {
   }
 
   private readSeed(): number {
-    const stored = Number(localStorage.getItem(SEED_KEY));
-    if (Number.isFinite(stored) && stored > 0) return stored;
+    const stored = this.env.readSeed();
+    if (stored !== null) return stored;
     const created = Math.floor(Math.random() * 1_000_000) + 1;
-    localStorage.setItem(SEED_KEY, String(created));
+    this.env.writeSeed(created);
     return created;
   }
 
@@ -1129,7 +1147,7 @@ export class GameCore implements GameCoreAPI {
   }
 
   async save(): Promise<WorkOutcome> {
-    const result = await saveGame(SAVE_SLOT_AUTO, this.buildSaveSnapshot());
+    const result = await saveGame(SAVE_SLOT_AUTO, this.buildSaveSnapshot(), this.env.store);
     return result.ok
       ? { ok: true, sfx: 'click', toast: { message: `已保存（${this.backendName(result.backend)}）`, kind: 'good' as ToastKind } }
       : { ok: false, toast: { message: `保存失败：${result.error ?? '未知原因'}`, kind: 'bad' as ToastKind } };
@@ -1140,7 +1158,7 @@ export class GameCore implements GameCoreAPI {
   }
 
   async load(): Promise<WorkOutcome> {
-    const data = await loadGame(SAVE_SLOT_AUTO);
+    const data = await loadGame(SAVE_SLOT_AUTO, this.env.store);
     if (!data) return { ok: false, toast: { message: '没有可用存档', kind: 'warn' as ToastKind } };
     this.applySnapshot(data);
     return { ok: true, sfx: 'click', toast: { message: '读档完成', kind: 'good' as ToastKind } };
@@ -1349,6 +1367,6 @@ export class GameCore implements GameCoreAPI {
   }
 }
 
-export function createCore(): GameCore {
-  return new GameCore();
+export function createCore(env: CoreEnv = browserEnv): GameCore {
+  return new GameCore(env);
 }

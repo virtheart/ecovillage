@@ -681,16 +681,23 @@ export async function hasAnySave(store?: SaveStore): Promise<boolean> {
 export class AutoSave {
   private readonly getSnapshot: () => SaveSnapshot;
   private readonly slot: SaveSlot;
-  private readonly store: SaveStore & { backendUsed(): SaveBackend };
+  private readonly store: SaveStore;
+  private readonly backendName: SaveBackend;
   private last: number;
   private pending: Promise<void> | null = null;
   private handlers: ((e: Error) => void)[] = [];
   private failed = false;
 
-  constructor(getSnapshot: () => SaveSnapshot, slot: SaveSlot = SAVE_SLOT_AUTO) {
+  /** store 注入点：浏览器缺省走 IndexedDB→localStorage 回落，服务端传自己的数据库实现 */
+  constructor(
+    getSnapshot: () => SaveSnapshot,
+    slot: SaveSlot = SAVE_SLOT_AUTO,
+    store?: SaveStore
+  ) {
     this.getSnapshot = getSnapshot;
     this.slot = slot;
-    this.store = fallbackStore();
+    this.store = store ?? fallbackStore();
+    this.backendName = backendOf(this.store);
     this.last = 0;
   }
 
@@ -717,7 +724,7 @@ export class AutoSave {
   }
 
   backend(): SaveBackend {
-    return this.store.backendUsed();
+    return this.backendName;
   }
 
   onError(cb: (e: Error) => void): void {

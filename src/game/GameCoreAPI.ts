@@ -22,6 +22,24 @@ import type {
   AnimalDefinition
 } from './types';
 import type { SfxName } from './managers/AudioManager';
+import type { SaveStore } from './systems/SaveSystem';
+
+/**
+ * 模拟的运行环境注入点（多人服务端的接缝）。
+ *
+ * 除这里之外，src/game 的 systems/state/entities/data/world 不碰任何浏览器对象，
+ * 所以服务端可以直接复用同一份玩法，只是把它换成数据库与固定步长时钟。
+ */
+export interface CoreEnv {
+  /** 世界种子：浏览器放 localStorage，服务端按世界记录放数据库（否则换设备会生成另一张图） */
+  readSeed(): number | null;
+  writeSeed(seed: number): void;
+  clearSeed(): void;
+  /** 存档仓库：缺省 = 浏览器 IndexedDB→localStorage 回落；服务端传数据库实现 */
+  store?: SaveStore;
+  /** 客户端才需要按真实时间节流的自动存档；服务端自己按 tick 落盘，这里关掉 */
+  autoSave?: boolean;
+}
 
 /** 一次玩家操作的结果，交给 MainScene 决定播什么音效/飘字/提示 */
 export interface WorkOutcome {
