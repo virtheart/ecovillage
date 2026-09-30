@@ -2253,9 +2253,132 @@ body {
   }
 }
 
+/* ==========================================================================
+   第三阶段新增组件（src/ui/villageSections.ts）：十维幸福度 / 电网 / 水循环 / 村民名册
+   只给新组件补规则，沿用上方既有 token（--glass-3 / --line / --r-md / --moss-bright…），
+   不改动任何已有控件的外观。移动端优先：窄屏单列，≥901px 由 .two-col 自动双列。
+   ========================================================================== */
+
+/* 只读数据行（电源、村民）：.row 的手型与按压缩放对不可点的内容是误导 */
+.row--static {
+  cursor: default;
+}
+
+.row--static:active {
+  transform: none;
+  filter: none;
+}
+
+/* 小标题右侧的计数：缺电 / 蓄水撑不过明天时才转红（§22 §19） */
+.sect-title.is-tight .num {
+  color: #f0a89a;
+}
+
+/* 幸福度与供需卡片里的"该去做什么"那句话 */
+.metric > .ds {
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.metric.dim--lead {
+  border-color: rgba(220, 99, 80, 0.5);
+  background: rgba(220, 99, 80, 0.12);
+}
+
+.metric.dim--lead .nm {
+  color: #f0a89a;
+  font-weight: 700;
+}
+
+.metric.dim--lead .meter {
+  height: 8px;
+}
+
+/* 电网：这一行必须一眼分清"要补燃料"与"等天气"，两者对玩家是完全不同的指令 */
+.ds.tone-bad {
+  color: #f0a89a;
+}
+
+.ds.tone-warn {
+  color: #e8cf8f;
+}
+
+.ds.tone-good {
+  color: var(--moss-bright);
+}
+
+/* §25 村民行：个人幸福度用短条，扫一列比读一列数字快 */
+.row.villager {
+  align-items: flex-start;
+}
+
+/* 长建筑名（"自动化农业生产合作社"）不许把标签顶出屏幕 */
+.row.villager .tag,
+.brownout .tag {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.v-happy {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.v-happy .meter {
+  width: 58px;
+  flex: 0 0 auto;
+}
+
+/* 横屏视口矮（HUD.setOrientation 打的 .landscape）：十维必须两列，否则滚不到底 */
+#hud-root.landscape .dim-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+/* 390px 这类窄屏：其它胶囊的副值照旧折叠，唯独幸福那颗必须露出"哪一维在拖"（§27） */
+@media (max-width: 400px) {
+  .stat--drag .sub:not([hidden]) {
+    display: block;
+    max-width: 76px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+@media (min-width: 901px) {
+  .v-happy .meter {
+    width: 84px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* 背包里的食物：整张卡就是「吃」，所以要做成能按的样子（§10 饿到底时这条要显眼） */
+.card.edible {
+  border-color: rgba(156, 201, 124, 0.55);
+  background: linear-gradient(180deg, rgba(156, 201, 124, 0.14), rgba(28, 46, 36, 0.5));
+}
+
+.card .mini.eat {
+  color: #16241a;
+  background: var(--good, #9cc97c);
+  border-color: transparent;
+  font-weight: 700;
+}
+
+.card .mini {
+  pointer-events: auto;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }

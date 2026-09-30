@@ -192,6 +192,13 @@ function buildingSpecs(): ArtSpec[] {
     b(TextureKey.BuildingPigsty, 'pigsty', 2, 2),
     // EntityView.syncBuildings 恒取 frame 0，所以建筑一律 1 帧（多帧只会白烘）
     b(TextureKey.BuildingSmithy, 'smithy', 2, 2),
+    // §21 能源机组 / §19 污水回用 / §25 文教 / §30 科研：都是静态机组与房屋，无旋转部件 → 1 帧
+    b(TextureKey.BuildingGenerator, 'generator', 2, 2),
+    b(TextureKey.BuildingBiomass, 'biomassPlant', 2, 2),
+    b(TextureKey.BuildingBattery, 'batteryBank', 1, 2),
+    b(TextureKey.BuildingSewage, 'sewagePlant', 2, 2),
+    b(TextureKey.BuildingSchool, 'school', 2, 2),
+    b(TextureKey.BuildingLab, 'lab', 2, 2),
     b(TextureKey.BuildingRoadDirt, 'roadDirtTile', 1, 1),
     b(TextureKey.BuildingRoadStone, 'roadStoneTile', 1, 1)
   ];

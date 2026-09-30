@@ -10,6 +10,7 @@ import type {
   ToolType
 } from '../types';
 import { TerrainType as TT, ToolType as Tool } from '../types';
+import { DRINK_AT_THIRST } from '../constants';
 
 /** 玩家在当前地块上可以做的动作。core 把它派发给对应系统，视图只负责展示文案 */
 export type Verb =
@@ -24,6 +25,7 @@ export type Verb =
   | 'harvest'
   | 'collect'
   | 'refill'
+  | 'drink'
   | 'fish'
   | 'build'
   | 'use'
@@ -45,6 +47,8 @@ export interface VerbContext {
   season: Season;
   items: Record<string, ItemDefinition>;
   inventory: { itemId: string; count: number }[];
+  /** 口渴程度 0..1：渴到一定份上，站在井边/河边的动作就从"打水"切成"喝水" */
+  thirst: number;
 }
 
 /** 会产水的建筑（§19 水循环），水壶在这些建筑旁自动补满 */
@@ -114,7 +118,7 @@ export function chooseVerb(ctx: VerbContext): Verb {
   }
 
   if (occupancy?.kind === 'building') {
-    if (isWaterBuilding(ctx.buildingId)) return 'refill';
+    if (isWaterBuilding(ctx.buildingId)) return ctx.thirst >= DRINK_AT_THIRST ? 'drink' : 'refill';
     if (isCollectibleBuilding(ctx.buildingId)) return 'collect';
     if (isServiceBuilding(ctx.buildingId)) return 'use';
     return 'idle';
@@ -130,6 +134,10 @@ export function chooseVerb(ctx: VerbContext): Verb {
 
   // 空地：按地形给最常用动作
   if (tool === Tool.FishingRod && (ctx.terrain === TT.River || ctx.terrain === TT.Lake)) return 'fish';
+  // 选工具时先满足"渴"，再谈别的：站在河边却只能"无事可做"是死局
+  if (ctx.thirst >= DRINK_AT_THIRST && (ctx.terrain === TT.River || ctx.terrain === TT.Lake || ctx.terrain === TT.Wetland)) {
+    return 'drink';
+  }
   if (tool === Tool.WateringCan && (ctx.terrain === TT.Farmland || ctx.terrain === TT.Dirt)) return 'water';
   if (ctx.terrain === TT.Farmland) return 'plant';
   if (ctx.terrain === TT.Grass || ctx.terrain === TT.Dirt || ctx.terrain === TT.Forest) {
@@ -150,6 +158,7 @@ export const VERB_LABEL: Record<Verb, string> = {
   harvest: '收获',
   collect: '收取产出',
   refill: '打水',
+  drink: '喝水',
   fish: '钓鱼',
   build: '建造',
   use: '使用',

@@ -40,6 +40,20 @@ export const PLAYER_MAX_STAMINA = 100;
 export const PLAYER_STAMINA_REGEN_PER_MIN = 0.06;
 export const PLAYER_START_GOLD = 250;
 export const PLAYER_INVENTORY_SLOTS = 24;
+/** 健康上限（§10 玩家状态）。归零不是死亡，是晕倒被抬回家 */
+export const PLAYER_MAX_HEALTH = 100;
+/** 饥饿或口渴到底时每天扣的健康；两样一起到底额外再扣一份 */
+export const HEALTH_DRAIN_PER_NEED_DAY = 9;
+/** 吃饱且喝足（并当夜能回家睡）时每天回的健康 */
+export const HEALTH_REGEN_PER_DAY = 5;
+/** 吃一顿 / 喝一口的即时回血，让"吃东西"不只是解饿 */
+export const HEALTH_ON_MEAL = 4;
+export const HEALTH_ON_DRINK = 2;
+/** 晕倒后被扶回家恢复到的健康值，以及顺手掉在地上的物品组数（可走回原地捡） */
+export const COLLAPSE_HEALTH = 32;
+export const COLLAPSE_DROP_STACKS = 3;
+/** 渴到这个程度（0..1）起，站在水边/井边的主动作就变成"喝水" */
+export const DRINK_AT_THIRST = 0.6;
 /** 工具可作用的最大距离（tile，自玩家中心） */
 export const WORK_RANGE_TILES = 1.8;
 

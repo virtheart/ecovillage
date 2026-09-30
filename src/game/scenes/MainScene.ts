@@ -120,6 +120,7 @@ export class MainScene extends Phaser.Scene {
       upgradeBuilding: (buildingId) => this.report(this.core.upgradeBuilding(buildingId)),
       removeBuilding: (buildingId) => this.report(this.core.removeBuilding(buildingId)),
       buyItem: (itemId, count) => this.report(this.core.buyItem(itemId, count)),
+      consumeFood: (itemId) => this.report(this.core.eat(itemId)),
       fishAt: (tx, ty) => this.report(this.core.fishAt(tx, ty)),
       collectOutput: (buildingId) => this.report(this.core.collectOutput(buildingId)),
       storeItem: (buildingId, itemId, count) => this.report(this.core.storeItem(buildingId, itemId, count)),
@@ -205,7 +206,8 @@ export class MainScene extends Phaser.Scene {
       cycle: (dir) => this.core.cycleTool(dir),
       toggleBuild: () => this.core.setBuildMode(null),
       cancelBuild: () => this.core.setBuildMode(null),
-      panel: (name) => this.hud?.openPanel(name)
+      panel: (name) => this.hud?.openPanel(name),
+      eat: () => this.report(this.core.eat())
     });
 
     // 音频必须等用户手势解锁（移动端策略）

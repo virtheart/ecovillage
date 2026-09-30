@@ -106,20 +106,24 @@ const spot = jsonOr(await ev(`
     world.setOccupancy(tx, ty, null);
     return true;
   };
+  // 出生点随机，走廊可能往哪边都贴边：两个方向都试，越界就换
   for (let d = 6; d >= 3; d--) {
-    const TY = PT.ty + d;
-    let ok = true;
-    for (let y = PT.ty; y <= TY + 1 && ok; y++) ok = clear(PT.tx, y, true);
-    for (let x = PT.tx - 1; x <= PT.tx + 1 && ok; x++) ok = clear(x, TY + 1, true);
-    if (!ok) continue;
-    const v = cam.worldView;
-    const sx = Math.round((PT.tx * 32 + 16 - v.x) * cam.zoom);
-    const sy = Math.round((TY * 32 + 16 - v.y) * cam.zoom);
-    if (sx < 20 || sy < 120 || sx > innerWidth - 20 || sy > innerHeight - 200) continue;
-    if (world.getTile(PT.tx, TY).terrainType !== 'grass') continue;
-    st.player.stamina = 100;
-    core.selectTool('hoe');
-    return JSON.stringify({ tx: PT.tx, ty: TY, sx, sy, dist: d });
+    for (const dir of [1, -1]) {
+      const TY = PT.ty + dir * d;
+      let ok = true;
+      const lo = Math.min(PT.ty, TY) - 1, hi = Math.max(PT.ty, TY) + 1;
+      for (let y = lo; y <= hi && ok; y++) ok = clear(PT.tx, y, true);
+      for (let x = PT.tx - 1; x <= PT.tx + 1 && ok; x++) ok = clear(x, TY + dir, true);
+      if (!ok) continue;
+      const v = cam.worldView;
+      const sx = Math.round((PT.tx * 32 + 16 - v.x) * cam.zoom);
+      const sy = Math.round((TY * 32 + 16 - v.y) * cam.zoom);
+      if (sx < 20 || sy < 120 || sx > innerWidth - 20 || sy > innerHeight - 200) continue;
+      if (world.getTile(PT.tx, TY).terrainType !== 'grass') continue;
+      st.player.stamina = 100;
+      core.selectTool('hoe');
+      return JSON.stringify({ tx: PT.tx, ty: TY, sx, sy, dist: d });
+    }
   }
   return 'NONE';
 `));

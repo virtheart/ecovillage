@@ -105,6 +105,13 @@ export const TextureKey = {
   BuildingSheepPen: 'b_sheepPen',
   BuildingPigsty: 'b_pigsty',
   BuildingSmithy: 'b_smithy',
+  // §21 中期/绿色能源机组、§19 污水回用、§25 文教、§30 科研进阶
+  BuildingGenerator: 'b_generator',
+  BuildingBiomass: 'b_biomass',
+  BuildingBattery: 'b_battery',
+  BuildingSewage: 'b_sewage',
+  BuildingSchool: 'b_school',
+  BuildingLab: 'b_lab',
   /** §24 道路：1x1 满铺贴图，必须与自身四边无缝平铺 */
   BuildingRoadDirt: 'b_roadDirt',
   BuildingRoadStone: 'b_roadStone',
@@ -248,6 +255,12 @@ export const BUILDING_TEXTURE: Record<string, string> = {
   sheep_pen: TextureKey.BuildingSheepPen,
   pigsty: TextureKey.BuildingPigsty,
   smithy: TextureKey.BuildingSmithy,
+  generator: TextureKey.BuildingGenerator,
+  biomass_plant: TextureKey.BuildingBiomass,
+  battery_bank: TextureKey.BuildingBattery,
+  sewage_plant: TextureKey.BuildingSewage,
+  school: TextureKey.BuildingSchool,
+  lab: TextureKey.BuildingLab,
   road_dirt: TextureKey.BuildingRoadDirt,
   road_stone: TextureKey.BuildingRoadStone
 };

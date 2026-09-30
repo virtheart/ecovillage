@@ -190,6 +190,20 @@ export interface ItemStack {
   count: number;
 }
 
+/**
+ * 掉在地上的物品（§39 必须进存档，否则读一次档东西就没了）。
+ * 玩家走到格子上自动拾回；背包满时不再静默销毁，而是留在原地。
+ */
+export interface GroundItem {
+  id: string;
+  itemId: string;
+  count: number;
+  tx: number;
+  ty: number;
+  /** 掉落时的天数，用于将来做"隔天腐烂"之类的规则 */
+  droppedDay: number;
+}
+
 // ---------------------------------------------------------------------------
 // 作物（§11 §12）
 // ---------------------------------------------------------------------------
@@ -412,6 +426,19 @@ export function housingSlots(def: BuildingDefinition): { animalId: string; max: 
   return [...merged.entries()].map(([animalId, max]) => ({ animalId, max }));
 }
 
+/**
+ * 玩家能不能直接吃（§10 饥饿）。PlayerSystem.eat 的准入与 HUD 背包卡的「吃」按钮
+ * 必须用同一个判断，否则界面自己维护一张"哪些能吃"的表，加作物时一定漂。
+ */
+export function isPlayerFood(def: ItemDefinition | undefined): boolean {
+  if (!def) return false;
+  return (
+    def.category === ItemCategory.Crop ||
+    def.category === ItemCategory.Produce ||
+    def.category === ItemCategory.Processed
+  );
+}
+
 /** 该建筑是否为畜舍（有任意一种可容纳动物） */
 export function isHousingBuilding(def: BuildingDefinition): boolean {
   return housingSlots(def).length > 0;
@@ -526,6 +553,12 @@ export interface PlayerState {
   maxStamina: number;
   hunger: number;
   thirst: number;
+  /**
+   * 健康 0..100。饿渴见底会持续扣，吃东西/喝水/睡一夜回。
+   * 归零不是死亡而是晕倒（被抬回家、身上部分物品掉在原地可回来捡），
+   * 生存压力要有出口，但别把自建的村庄一走了之。
+   */
+  health: number;
   gold: number;
   /** 技能经验值 */
   skills: Record<SkillType, number>;
@@ -740,6 +773,7 @@ export interface SaveSnapshot {
   buildings: BuildingInstance[];
   resources: ResourceNode[];
   npcs: NPCInstance[];
+  groundItems: GroundItem[];
   village: VillageState;
   eco: EcoMetrics;
   unlockedTech: string[];

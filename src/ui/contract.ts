@@ -8,7 +8,7 @@ import type {
 } from '../game/types';
 
 // 面板层需要引用这些基础数据类型，这里转出，避免 UI 直接 import 游戏内部模块
-export type { EcoReport, ItemStack, SkillType, ToolType } from '../game/types';
+export type { EcoMetrics, EcoReport, ItemStack, SkillType, ToolType } from '../game/types';
 
 /**
  * HUD 与游戏核心之间的唯一接口。UI agent 只依赖本文件，不得 import 任何 System 类；
@@ -158,6 +158,15 @@ export interface ShopItemOption {
   owned: number;
 }
 
+/**
+ * 背包格子 + 界面需要的派生标记。
+ * edible 由核心用 isPlayerFood() 算，UI 不再自己列一张"哪些能吃"的表——
+ * 那种表在加作物时一定会漂（§49 数据驱动）。
+ */
+export interface InventorySlotView extends ItemStack {
+  edible: boolean;
+}
+
 export interface HUDStateSnapshot {
   clock: ClockState;
   gold: number;
@@ -167,13 +176,18 @@ export interface HUDStateSnapshot {
   population: number;
   /** §27 幸福度：综合值 + 十维明细（原来只有一个数字，玩家看不到是哪里拖下来的） */
   happiness: HappinessView;
+  /** 体力 0..maxStamina */
   stamina: number;
   maxStamina: number;
+  /** 健康 0..100。归零＝晕倒被抬回家，不是死亡（§10） */
+  health: number;
+  /** 饥饿缺口 0..100，越高越饿（不是 0..1：投影侧曾按 0..1 取整，条子只在空/满之间跳） */
   hunger: number;
+  /** 口渴缺口 0..100，越高越渴 */
   thirst: number;
   selectedTool: ToolType;
   tools: ToolType[];
-  inventory: ItemStack[];
+  inventory: InventorySlotView[];
   skills: Record<SkillType, number>;
   techPoints: number;
   unlockedTech: string[];
@@ -237,6 +251,8 @@ export interface HUDHost {
   removeBuilding(buildingId: string): void;
   /** 商店购买（§28 玩家也可买入种子/工具/材料） */
   buyItem(itemId: string, count: number): void;
+  /** 吃东西（§10）。给 itemId 就吃那一件；不给就由核心挑最顶饿的（键盘 F / 一键救急） */
+  consumeFood(itemId?: string): void;
   /** 钓鱼（§16）：在选中水域用鱼竿 */
   fishAt(tx: number, ty: number): void;
   /** 从任意储物/生产建筑把成品取回背包 */

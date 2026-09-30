@@ -18,6 +18,7 @@ import { FarmingSystem } from './FarmingSystem';
 import { ForestrySystem } from './ForestrySystem';
 import { MiningSystem } from './MiningSystem';
 import { AnimalSystem } from './AnimalSystem';
+import { workerProductionMultiplier } from './VillageJobSystem';
 import { BuildingSystem } from './BuildingSystem';
 import { EnergySystem } from './EnergySystem';
 import { EconomySystem } from './EconomySystem';
@@ -31,8 +32,8 @@ import {
   createNpc,
   dailyHappiness,
   npcTarget,
-  overallHappiness,
-  populationDecision
+  populationDecision,
+  settleNpcDailyLife
 } from '../entities/NPC';
 import * as B from '../entities/Building';
 
@@ -128,8 +129,10 @@ export class DayScheduler {
       }
       for (const inp of def.production.input) B.invRemove(b, inp.itemId, inp.count);
       const levelMult = B.productionOutputMult(b.level);
+      // §25 §26 有人当班才转得快：技能与是否在岗都算进来，缺人就是慢，不是照转不误
+      const staffMult = workerProductionMultiplier(b, def, state.npcs.values(), state.clock.hour);
       for (const out of def.production.output) {
-        const n = Math.max(1, Math.round(out.count * levelMult));
+        const n = Math.max(1, Math.round(out.count * levelMult * staffMult));
         B.invAdd(b, out.itemId, n);
         state.bump(`produced_${out.itemId}`, n);
         state.bump('factory_output', n);
@@ -149,6 +152,26 @@ export class DayScheduler {
     state.dayCounter += 1;
 
     ctx.player.daily(ctx);
+    // §22 建筑日耗水与 §19 污水净化要先跑：adaptWater 在 dailyCycle 里才把 water.state
+    // 拷进 village.water，顺序反了 HUD 的耗水/净化额度永远显示昨天的。
+    const waterUse = ctx.water.buildingCycle(
+      [...state.buildings.values()].map((b) => {
+        const def = ctx.defs.buildings[b.defId];
+        return {
+          waterConsumption: def?.waterConsumption ?? 0,
+          treatsWastePerDay: def?.treatsWastePerDay,
+          level: b.level,
+          needsPower: (def?.energyConsumption ?? 0) > 0,
+          powered: b.powered
+        };
+      })
+    );
+    if (waterUse.shortage > 0) {
+      gameEmit(GameEvent.Toast, {
+        message: `蓄水不够用，${Math.round(waterUse.satisfaction * 100)}% 的用水供上了——该修蓄水池或污水处理厂`,
+        kind: 'warn'
+      });
+    }
     ctx.water.dailyCycle(state, ctx.weather, 1);
     ctx.farming.daily(ctx);
     ctx.forestry.daily(ctx);
@@ -222,9 +245,7 @@ export class DayScheduler {
 
     const h = dailyHappiness(state, world, { automationCount: ctx.automation.automationCount(state) });
     state.village.happiness = h;
-    const overall = overallHappiness(h);
     for (const n of state.npcs.values()) {
-      n.happiness = Math.round(overall * 100);
       const target = npcTarget(n, state.clock, (id) => state.buildings.get(id));
       if (target) {
         // 简单位移：NPC 每日向目标靠近几步（渲染插值由 lead 接管）
@@ -258,6 +279,11 @@ export class DayScheduler {
         ctx.buildings.assignWork(state, defs, n.id, n.job);
       }
     }
+
+    // §25 §27 逐人结算：岗位是否对口、有没有家、同岗挤不挤、断电与否，都会体现在他
+    // 自己的幸福度上（此前全村套同一个平均值）。放在离村判定之前，
+    // 因为 populationDecision 要按"这个人过得好不好"决定走不走。非幂等，一天只此一次。
+    settleNpcDailyLife({ state, breakdown: h, defs: defs.buildings });
 
     // 村民吃饭：从公共仓储取粮，取不到则食物维度崩（下轮幸福度反馈）
     let needFood = state.population() * FOOD_PER_VILLAGER;

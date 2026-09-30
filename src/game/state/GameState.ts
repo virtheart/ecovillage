@@ -31,10 +31,12 @@ import {
   ECO_GRADE_THRESHOLDS,
   ECO_WEIGHTS,
   PLAYER_MAX_STAMINA,
+  PLAYER_MAX_HEALTH,
   PLAYER_START_GOLD,
   TEMPERATURE_BY_SEASON
 } from '../constants';
-import type { Season } from '../types';
+import type { GroundItem, Season } from '../types';
+import type { BuildingWaterReport, BuildingWaterUnit } from '../systems/WaterSystem';
 import { clamp01 } from '../../utils/math';
 
 // ---------------------------------------------------------------------------
@@ -103,6 +105,12 @@ export interface WeatherFacade {
 export interface WaterFacade {
   /** 每日水循环：降雨→蓄水→灌溉消耗→污水净化 */
   dailyCycle(state: GameState, weather: WeatherFacade, days: number): void;
+  /**
+   * §22 建筑日耗水 + §19 污水处理厂运转。
+   * 必须在 dailyCycle 之前跑：adaptWater 是在 dailyCycle 里把 water.state 拷进
+   * village.water 的，顺序反了 HUD 的耗水/净化额度就永远晚一天。
+   */
+  buildingCycle(units: readonly BuildingWaterUnit[]): BuildingWaterReport;
   /** 从最近水源取水，返回实际取到的量 */
   draw(tx: number, ty: number, amount: number): number;
   /** 从水库/水塔灌溉，返回实际供水量（消耗 reservoir） */
@@ -179,6 +187,8 @@ export interface GameState {
   buildings: Map<string, BuildingInstance>;
   resources: Map<string, ResourceNode>;
   npcs: Map<string, NPCInstance>;
+  /** 掉在地上的物品（背包满 / 晕倒掉落），走到格子上拾回 */
+  groundItems: Map<string, GroundItem>;
   unlockedTech: Set<string>;
   techPoints: number;
   activeOrders: ActiveOrder[];
@@ -227,6 +237,10 @@ export interface GameState {
   addResource(r: ResourceNode): void;
   removeResource(id: string): void;
   addNpc(n: NPCInstance): void;
+  addGroundItem(g: GroundItem): void;
+  removeGroundItem(id: string): void;
+  /** 玩家饿昏晕倒时把身上的一部分东西落在原地，走过来可捡回 */
+  groundItemsAt(tx: number, ty: number): GroundItem[];
   bump(stat: string, amount: number): void;
 
   serialize(): Omit<SaveSnapshot, 'version' | 'savedAt' | 'tiles'>;
@@ -333,6 +347,7 @@ class GameStateStore implements GameState {
   buildings!: Map<string, BuildingInstance>;
   resources!: Map<string, ResourceNode>;
   npcs!: Map<string, NPCInstance>;
+  groundItems!: Map<string, GroundItem>;
   unlockedTech!: Set<string>;
   techPoints!: number;
   activeOrders!: ActiveOrder[];
@@ -444,6 +459,17 @@ class GameStateStore implements GameState {
   addNpc(n: NPCInstance): void {
     this.npcs.set(n.id, n);
   }
+  addGroundItem(g: GroundItem): void {
+    this.groundItems.set(g.id, g);
+  }
+  removeGroundItem(id: string): void {
+    this.groundItems.delete(id);
+  }
+  groundItemsAt(tx: number, ty: number): GroundItem[] {
+    const out: GroundItem[] = [];
+    for (const g of this.groundItems.values()) if (g.tx === tx && g.ty === ty) out.push(g);
+    return out;
+  }
 
   bump(stat: string, amount: number): void {
     this.stats[stat] = (this.stats[stat] ?? 0) + amount;
@@ -459,6 +485,7 @@ class GameStateStore implements GameState {
       buildings: [...this.buildings.values()],
       resources: [...this.resources.values()],
       npcs: [...this.npcs.values()],
+      groundItems: [...this.groundItems.values()],
       village: this.village,
       eco: this.eco.metrics,
       unlockedTech: [...this.unlockedTech],
@@ -476,6 +503,9 @@ class GameStateStore implements GameState {
     this.buildings = new Map(data.buildings.map((b) => [b.id, b]));
     this.resources = new Map(data.resources.map((r) => [r.id, r]));
     this.npcs = new Map(data.npcs.map((n) => [n.id, n]));
+    this.groundItems = new Map((data.groundItems ?? []).map((g) => [g.id, g]));
+    // 加字段前后的旧档：health 缺席会一路算成 NaN，最后卡在"永远醒不来"
+    this.player = { ...freshPlayer(0), ...data.player };
     this.village = { ...villageDefaults(), ...data.village };
     // 旧存档里没有的字段（电网实况、限点名册、耗水与净化额度）必须补成可读的空状态，
     // 否则读档后 HUD 一渲染 sources/brownout 就炸 —— 存档是外部输入，按边界数据校验。
@@ -543,11 +573,12 @@ export function freshGameClock(): ClockState {
   };
 }
 
-export function freshGameState(seed: number): GameState {
-  const clock = freshGameClock();
-  const state: GameState = new GameStateStore();
-  state.clock = clock;
-  state.player = {
+/**
+ * 玩家初始状态的唯一出处：开局与"旧存档补字段"共用一份。
+ * restore() 需要它来兜住后加的字段（health 缺席会算成 NaN，一路卡到醒不过来）。
+ */
+function freshPlayer(seed: number): PlayerState {
+  return {
     name: '村民·先驱',
     px: seed % 1000,
     py: seed % 800,
@@ -556,6 +587,7 @@ export function freshGameState(seed: number): GameState {
     maxStamina: PLAYER_MAX_STAMINA,
     hunger: 0.15,
     thirst: 0.15,
+    health: PLAYER_MAX_HEALTH,
     gold: PLAYER_START_GOLD,
     skills: emptySkills(),
     tools: [
@@ -572,6 +604,13 @@ export function freshGameState(seed: number): GameState {
     reputation: 0,
     techLevel: 0
   };
+}
+
+export function freshGameState(seed: number): GameState {
+  const clock = freshGameClock();
+  const state: GameState = new GameStateStore();
+  state.clock = clock;
+  state.player = freshPlayer(seed);
   state.village = villageDefaults();
   const baseMetrics: EcoReport['metrics'] = {
     airQuality: 0.75,
@@ -599,6 +638,7 @@ export function freshGameState(seed: number): GameState {
   state.buildings = new Map();
   state.resources = new Map();
   state.npcs = new Map();
+  state.groundItems = new Map();
   state.unlockedTech = new Set();
   state.techPoints = 0;
   state.activeOrders = [];

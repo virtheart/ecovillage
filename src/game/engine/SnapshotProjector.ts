@@ -6,6 +6,7 @@ import type {
   HUDStateSnapshot,
   TechOption
 } from '../../ui/contract';
+import { isPlayerFood } from '../types';
 import type {
   BuildingDefinition,
   ClockState,
@@ -107,11 +108,15 @@ export class SnapshotProjector {
       happiness: projectHappiness(state.village.happiness),
       stamina: Math.round(p.stamina),
       maxStamina: Math.round(p.maxStamina),
-      hunger: Math.round(p.hunger),
-      thirst: Math.round(p.thirst),
+      health: Math.round(p.health),
+      hunger: Math.round(p.hunger * 100),
+      thirst: Math.round(p.thirst * 100),
       selectedTool: p.selectedTool,
       tools: p.tools,
-      inventory: p.inventory,
+      inventory: p.inventory.map((slot) => ({
+        ...slot,
+        edible: isPlayerFood(this.deps.items[slot.itemId])
+      })),
       skills: p.skills,
       techPoints: state.techPoints,
       unlockedTech: [...state.unlockedTech],

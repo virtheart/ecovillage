@@ -628,11 +628,14 @@ const buildingPanel: PanelDef = {
   build(body, foot, meta, ctx) {
     const lvTag = tag('');
     const powerTag = tag('');
+    // §22 电网：这栋的电到底是哪座电源给的；core 给不出（null）时整颗标签不占位
+    const sourceTag = tag('', 'tag--stage');
+    sourceTag.hidden = true;
     const capTag = tag('');
     const card = h(
       'div',
       { class: 'b-card' },
-      h('div', { class: 'b-head' }, h('span', { class: 'nm' }), h('div', { class: 'tagline' }, lvTag, powerTag, capTag)),
+      h('div', { class: 'b-head' }, h('span', { class: 'nm' }), h('div', { class: 'tagline' }, lvTag, powerTag, sourceTag, capTag)),
       h('span', { class: 'ds b-desc' })
     );
     const nameEl = card.querySelector<HTMLElement>('.nm')!;
@@ -749,6 +752,8 @@ const buildingPanel: PanelDef = {
       setText(lvTag, `Lv.${view.level}`);
       setText(powerTag, view.needsPower ? (view.powered ? '已通电' : '未通电') : '无需电力');
       powerTag.className = `tag ${view.needsPower ? (view.powered ? 'tag--ok' : 'tag--off') : ''}`.trim();
+      sourceTag.hidden = view.powerSourceLabel === null;
+      if (view.powerSourceLabel !== null) setText(sourceTag, `电来自 ${view.powerSourceLabel}`);
       setText(capTag, view.capacityLabel ?? '无容量上限');
 
       kvGrid<BuildKey>(stats, BUILD_KEYS, (key) => BUILD_LABEL[key] ?? key, (key) => buildValue(key, view));

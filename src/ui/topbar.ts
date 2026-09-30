@@ -36,6 +36,16 @@ export interface TopbarApi {
   destroy(): void;
 }
 
+/**
+ * 契约注释把 can / renewableShare 写成 0..1，core 里部分字段按 0..100 给。
+ * 顶栏两种都吃，免得单位差把"水壶 100%"显示成"水壶 1%"（servicePanels 的 asRatio 同一手法）。
+ */
+function asRatio01(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  const v = value > 1 ? value / 100 : value;
+  return Math.min(1, Math.max(0, v));
+}
+
 export function createTopbar(timeCluster: HTMLElement, statsCluster: HTMLElement): TopbarApi {
   // ---------------------------------------------------------------- 时间簇
   const clockGlyph = h('span', { class: 'ico' });
@@ -67,6 +77,7 @@ export function createTopbar(timeCluster: HTMLElement, statsCluster: HTMLElement
   const timeCard = h('div', { class: 'time-card' }, main, weather, seasonLine);
 
   const vitalStamina = h('div', { class: 'meter' }, h('i'));
+  const vitalHealth = h('div', { class: 'meter' }, h('i'));
   const vitalHunger = h('div', { class: 'meter' }, h('i'));
   const vitalThirst = h('div', { class: 'meter' }, h('i'));
   const mkVital = (name: string, label: string, meter: HTMLElement): HTMLElement => {
@@ -78,9 +89,13 @@ export function createTopbar(timeCluster: HTMLElement, statsCluster: HTMLElement
     'div',
     { class: 'vitals' },
     mkVital('stamina', '体力', vitalStamina),
+    mkVital('health', '健康', vitalHealth),
     mkVital('hunger', '饥饿', vitalHunger),
     mkVital('water', '口渴', vitalThirst)
   );
+
+  // 健康条的标签要在渲染里改写成"健康 62"，所以先把那个 span 抓住
+  const healthLabel = vitalHealth.parentElement?.querySelector('.lbl') ?? vitalHealth;
 
   timeCluster.appendChild(h('div', { class: 'hud-time-inner' }, timeCard, vitals));
 
@@ -104,6 +119,9 @@ export function createTopbar(timeCluster: HTMLElement, statsCluster: HTMLElement
   const happy = mkSlot('happy', '幸福', 'smile');
   energy.sub.hidden = false;
   water.sub.hidden = false;
+  // §27：顶栏只留一个综合分，但必须说出"是哪一维在拖"——stat--drag 让它在窄屏也不被折叠掉
+  happy.sub.hidden = false;
+  happy.wrap.classList.add('stat--drag');
 
   // 生态等级用字母胶囊替代图标
   const grade = h('span', { class: 'grade', text: 'D' });
@@ -141,24 +159,66 @@ export function createTopbar(timeCluster: HTMLElement, statsCluster: HTMLElement
 
     // 玩家体征：体力越高越好；饥饿/口渴是"缺口"，越高越糟
     const staminaRatio = state.maxStamina > 0 ? state.stamina / state.maxStamina : 1;
+    const hungerGap = asRatio01(state.hunger);
+    const thirstGap = asRatio01(state.thirst);
     setMeter(vitalStamina, staminaRatio, toneForRatio(staminaRatio));
     setAttr(vitalStamina, 'title', `体力 ${Math.round(state.stamina)}/${Math.round(state.maxStamina)}`);
-    setMeter(vitalHunger, state.hunger, toneForRatio(1 - state.hunger));
-    setMeter(vitalThirst, state.thirst, toneForRatio(1 - state.thirst));
+    // 健康是"还剩多少命"，越高越好；饿/渴是"缺口"，越高越糟 —— 两者色调正好相反
+    const healthRatio = asRatio01(state.health);
+    setMeter(vitalHealth, healthRatio, toneForRatio(healthRatio));
+    // 手机上没有悬停，title 等于没说：直接把数字写进看得见的标签
+    setText(healthLabel, healthRatio < 0.25 ? `健康 ${Math.round(state.health)}⚠` : `健康 ${Math.round(state.health)}`);
+    setAttr(
+      vitalHealth,
+      'title',
+      healthRatio < 0.25 ? `健康 ${Math.round(state.health)}/100，再不吃东西就要晕倒了` : `健康 ${Math.round(state.health)}/100`
+    );
+    setMeter(vitalHunger, hungerGap, toneForRatio(1 - hungerGap));
+    setMeter(vitalThirst, thirstGap, toneForRatio(1 - thirstGap));
 
     // 资源
     setText(gold.value, num(state.gold));
 
+    // §22 电：产/耗 · 储能"当前/上限"；断电名单比账面缺口更该报警（有建筑真的停产了）
     const balance = state.energy.produced - state.energy.consumed;
+    const blackout = state.energy.brownout.length;
     setText(energy.value, `${num(state.energy.produced)}/${num(state.energy.consumed)}`);
     energy.sub.hidden = false;
-    setText(energy.sub, state.energy.stored > 0 ? `存 ${num(state.energy.stored)}` : '');
-    setAttr(energy.wrap, 'data-state', balance < -0.05 ? 'deficit' : 'ok');
+    setText(
+      energy.sub,
+      blackout > 0
+        ? `停电 ${blackout} 座`
+        : state.energy.capacity > 0
+          ? `存 ${num(state.energy.stored)}/${num(state.energy.capacity)}`
+          : state.energy.stored > 0
+            ? `存 ${num(state.energy.stored)}`
+            : '无储能'
+    );
+    setAttr(
+      energy.wrap,
+      'title',
+      `发电 ${one(state.energy.produced)}/时 · 用电 ${one(state.energy.consumed)}/时 · 可再生 ${Math.round(
+        asRatio01(state.energy.renewableShare) * 100
+      )}% · 明细见村庄面板（§22）`
+    );
+    setAttr(energy.wrap, 'data-state', balance < -0.05 || blackout > 0 ? 'deficit' : 'ok');
 
+    // §19 水：蓄水库 / 净水；日耗把即将断供的蓄水提前标红
     setText(water.value, `${num(state.water.reservoir)}/${num(state.water.clean)}`);
     water.sub.hidden = false;
-    setText(water.sub, `壶 ${Math.round(state.water.can * 100)}%`);
-    setAttr(water.wrap, 'data-state', state.water.can < 0.15 ? 'deficit' : 'ok');
+    setText(water.sub, `壶 ${Math.round(asRatio01(state.water.can) * 100)}%`);
+    setAttr(
+      water.wrap,
+      'title',
+      state.water.demand > 0
+        ? `蓄水 ${one(state.water.reservoir)} · 每天计划用掉 ${one(state.water.demand)} · 污水 ${one(state.water.waste)}（日净化 ${one(state.water.treatCapacity)}）`
+        : `蓄水 ${one(state.water.reservoir)} · 净水 ${one(state.water.clean)} · 目前没有建筑每天抽水`
+    );
+    setAttr(
+      water.wrap,
+      'data-state',
+      state.water.can < 0.15 || (state.water.demand > 0 && state.water.reservoir < state.water.demand) ? 'deficit' : 'ok'
+    );
 
     setText(eco.value, num(state.eco.score));
     if (eco.glyphKey === 'grade') {
@@ -167,7 +227,21 @@ export function createTopbar(timeCluster: HTMLElement, statsCluster: HTMLElement
     }
 
     setText(people.value, num(state.population));
+
+    // §27 幸福度：综合分 + "哪一维最拖后腿"（十维明细在村庄面板）
+    const weak = state.happiness.weakest;
     setText(happy.value, num(state.happiness.overall));
+    happy.sub.hidden = weak === null;
+    if (weak) {
+      setText(happy.sub, `最弱 ${weak.label}`);
+      setAttr(
+        happy.wrap,
+        'title',
+        `综合幸福度 ${Math.round(state.happiness.overall)}/100 · 最拖后腿：${weak.label} ${Math.round(weak.value)}/100 · 十维明细见村庄面板`
+      );
+    } else {
+      setAttr(happy.wrap, 'title', `综合幸福度 ${Math.round(state.happiness.overall)}/100`);
+    }
     setAttr(happy.wrap, 'data-state', state.happiness.overall < 40 ? 'deficit' : 'ok');
   };
 

@@ -1,4 +1,4 @@
-import { PLAYER_MAX_STAMINA, SAVE_SLOT_AUTO, TEMPERATURE_BY_SEASON, TILE_SIZE } from '../constants';
+import { PLAYER_MAX_HEALTH, PLAYER_MAX_STAMINA, SAVE_SLOT_AUTO, TEMPERATURE_BY_SEASON, TILE_SIZE } from '../constants';
 import {
   GameEvent,
   TerrainType,
@@ -39,6 +39,7 @@ import { AutoSave, hasAnySave, loadGame, saveGame } from '../systems/SaveSystem'
 import { SnapshotProjector, projectHappiness } from '../engine/SnapshotProjector';
 import { TargetSelector, type WorkTarget } from '../engine/TargetSelector';
 import { chooseVerb, pickFertilizer, pickSeedFor, VERB_LABEL, type Verb } from './PlayerVerbs';
+import { isPlayerFood } from '../types';
 import * as Inv from '../managers/InventoryManager';
 import {
   ANIMALS,
@@ -60,19 +61,15 @@ import type {
   ToastKind,
   VillagerView
 } from '../../ui/contract';
-import { NPC_SCHEDULE, currentScheduleIndex } from '../entities/NPC';
+import { npcActivity } from '../entities/NPC';
+import { canonicalJob } from '../data/npcProfiles';
+import { isOnShift } from '../systems/VillageJobSystem';
 import type { WorkOutcome } from '../GameCoreAPI';
 
 const SEED_KEY = 'ecovillage.worldSeed';
 /** 设施面板的"就近建筑"判定半径（tile）：超出就不该把远处的建筑当成当前目标 */
 const NEARBY_BUILDING_TILES = 4;
 
-/** §25 日程时段说人话 */
-const ACTIVITY_LABEL: Record<string, string> = {
-  home: '在家',
-  work: '上工',
-  social: '串门'
-};
 /**
  * 工具物品 → 可用工具。player.tools 若只靠开局写死，玩家造出/买下鱼竿也永远用不了它，
  * §16 钓鱼就成了死内容；这里按背包自动解锁。
@@ -323,6 +320,9 @@ export class GameCore implements GameCoreAPI {
     this.autoSave?.tick(Date.now());
     this.dressPassiveArea(deltaMs);
     this.resolvePendingAct(deltaMs);
+    // 拾取放在 tick 而不是 movePlayer：movePlayer 在无方向时直接 return，
+    // 玩家站在掉落物上（比如晕倒前那格）就永远捡不起来
+    if (this.state.groundItems.size > 0) this.pickUpGroundItems();
   }
 
   /** 走近后自动补上那一次操作；走不过去就如实说，不让玩家对着静止的角色发呆 */
@@ -399,6 +399,31 @@ export class GameCore implements GameCoreAPI {
     this.ctx.player.move(this.ctx, dirX, dirY, deltaMs / 1000, running, speedMultiplierAt(this.world, tx, ty));
   }
 
+  /** 走过脚边的掉落物就捡起来；背包实在放不下就留在原地，等腾出格子再来 */
+  private pickUpGroundItems(): void {
+    const tx = Math.floor(this.state.player.px / TILE_SIZE);
+    const ty = Math.floor((this.state.player.py - TILE_SIZE * 0.4) / TILE_SIZE);
+    for (const g of this.state.groundItemsAt(tx, ty)) {
+      const stack = ITEMS[g.itemId]?.stackSize;
+      const room = Inv.canFit(this.state, g.itemId, stack);
+      if (room <= 0) continue;
+      const take = Math.min(room, g.count);
+      Inv.addItem(this.state, g.itemId, take, stack);
+      g.count -= take;
+      if (g.count <= 0) this.state.removeGroundItem(g.id);
+    }
+  }
+
+  /** 吃东西：点名就吃那一件（背包卡上的「吃」）；不点名挑最顶饿的（键盘 F / 一键救急） */
+  eat(itemId?: string): WorkOutcome {
+    if (!this.started) return { ok: false };
+    const ok = itemId
+      ? this.ctx.player.eat(this.ctx, itemId)
+      : this.ctx.player.eatBest(this.ctx);
+    // eatBest/eat 自己会把"吃了什么 / 为什么不能吃"说清楚，这里只负责动画与音效
+    return ok ? { ok: true, sfx: 'harvest', animate: true } : { ok: false };
+  }
+
   selectTool(tool: ToolType): void {
     if (!this.state.player.tools.includes(tool)) {
       emit(GameEvent.Toast, { message: '这个工具还没解锁', kind: 'warn' as ToastKind });
@@ -460,7 +485,8 @@ export class GameCore implements GameCoreAPI {
       buildingId: building?.defId,
       season: this.state.clock.season,
       items: ITEMS,
-      inventory: this.state.player.inventory
+      inventory: this.state.player.inventory,
+      thirst: this.state.player.thirst
     };
   }
 
@@ -527,6 +553,12 @@ export class GameCore implements GameCoreAPI {
         return ok
           ? { ok: true, sfx: 'water', popup: { text: '水壶满了', ...here } }
           : { ok: false, toast: { message: '这里没有水可打', kind: 'warn' as ToastKind } };
+      }
+      case 'drink': {
+        const ok = ctx.player.drink(ctx, tx, ty);
+        return ok
+          ? { ok: true, sfx: 'water', popup: { text: '喝水', ...here } }
+          : { ok: false, toast: { message: '这里的水喝不了', kind: 'warn' as ToastKind } };
       }
       case 'fish':
         return this.fishAt(tx, ty);
@@ -922,7 +954,6 @@ export class GameCore implements GameCoreAPI {
   villagers(): VillagerView[] {
     if (!this.started) return [];
     const hour = this.state.clock.hour;
-    const slot = NPC_SCHEDULE[currentScheduleIndex(hour)] ?? undefined;
     const placeName = (id: string | null): string | null => {
       if (!id) return null;
       const b = this.state.buildings.get(id);
@@ -931,12 +962,12 @@ export class GameCore implements GameCoreAPI {
     return [...this.state.npcs.values()].map((n) => ({
       id: n.id,
       name: n.name,
-      job: n.job,
-      activity: `${String(hour).padStart(2, '0')}:00 ${ACTIVITY_LABEL[slot?.kind ?? 'home'] ?? '歇息'}`,
+      job: canonicalJob(n.job),
+      activity: npcActivity(n, hour).label,
       homeName: placeName(n.homeBuildingId),
       workName: placeName(n.workBuildingId),
       happiness: Math.round(n.happiness),
-      onShift: slot?.kind === 'work' && Boolean(n.workBuildingId && this.state.buildings.has(n.workBuildingId))
+      onShift: isOnShift(n, hour)
     }));
   }
 
@@ -1285,11 +1316,15 @@ export class GameCore implements GameCoreAPI {
       happiness: projectHappiness(this.blankHappiness()),
       stamina: state?.player.stamina ?? PLAYER_MAX_STAMINA,
       maxStamina: state?.player.maxStamina ?? PLAYER_MAX_STAMINA,
-      hunger: state?.player.hunger ?? 0,
-      thirst: state?.player.thirst ?? 0,
+      health: state?.player.health ?? PLAYER_MAX_HEALTH,
+      hunger: Math.round((state?.player.hunger ?? 0) * 100),
+      thirst: Math.round((state?.player.thirst ?? 0) * 100),
       selectedTool: state?.player.selectedTool ?? ToolType.Hoe,
       tools: state?.player.tools ?? [],
-      inventory: state?.player.inventory ?? [],
+      inventory: (state?.player.inventory ?? []).map((slot) => ({
+        ...slot,
+        edible: isPlayerFood(ITEMS[slot.itemId])
+      })),
       skills: state?.player.skills ?? ({} as never),
       techPoints: state?.techPoints ?? 0,
       unlockedTech: state ? [...state.unlockedTech] : [],

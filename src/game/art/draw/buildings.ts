@@ -1747,6 +1747,647 @@ function smithy(ctx: CanvasRenderingContext2D, w: number, h: number): void {
   signPost(ctx, cx + w * 0.46, groundY - h * 0.02, 'warn');
 }
 
+/* ------------------------------- 第三/四阶段：化石与生物质能源 · 储能 · 治污 · 文教科研 */
+
+/**
+ * 柴油发电机（§21 中期能源）：隔音箱体 + 散热百叶 + 电气铭牌 + 金属排气筒 + 油桶与燃料堆。
+ * 识别点：全场唯一"没有屋顶的金属方箱 + 细烟囱"，烧煤取电但不看天。
+ */
+function generator(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const cx = w * 0.5;
+  const groundY = h - 2;
+  const padTop = groundY - h * 0.1;
+  groundShadow(ctx, cx, groundY, w * 0.46, h * 0.06, 0.3);
+  fillRectRound(
+    ctx,
+    cx - w * 0.46,
+    padTop,
+    w * 0.92,
+    h * 0.1,
+    2,
+    mix(Terrain.stoneTile, Materials.stone, 0.45),
+    alpha(Materials.stoneDark, 0.9),
+    1
+  );
+  line(ctx, cx - w * 0.42, padTop + h * 0.052, cx + w * 0.42, padTop + h * 0.052, alpha(Materials.stoneDark, 0.45), 1);
+
+  const bw = w * 0.44;
+  const bh = h * 0.34;
+  const bx = cx - w * 0.36;
+  const by = padTop - bh;
+  fillRectRound(ctx, bx, by, bw, bh, 2.2, shade(Materials.metal, -0.45), alpha('#1d1710', 0.85), 1.1);
+  fillRectRound(ctx, bx + 1.2, by + 1.2, bw - 2.4, bh - 2.6, 1.6, Materials.metal);
+  ctx.save();
+  rectPath(ctx, bx + 1.2, by + 1.2, bw - 2.4, bh - 2.6, 1.6);
+  ctx.clip();
+  const bodyG = ctx.createLinearGradient(bx, by, bx + bw, by + bh);
+  bodyG.addColorStop(0, alpha(Materials.metalLight, 0.62));
+  bodyG.addColorStop(0.45, alpha(Materials.metal, 0));
+  bodyG.addColorStop(1, alpha(Materials.metalDark, 0.6));
+  ctx.fillStyle = bodyG;
+  ctx.fillRect(bx, by, bw, bh);
+  // 散热百叶：四条深槽 + 上沿高光，读作"闷在箱子里的机器"
+  const ventX = bx + bw * 0.1;
+  const ventW = bw * 0.36;
+  for (let i = 0; i < 4; i++) {
+    const ly = by + bh * (0.3 + i * 0.16);
+    fillRectRound(ctx, ventX, ly, ventW, bh * 0.08, 0.5, alpha(Materials.metalDark, 0.92));
+    line(ctx, ventX, ly - 0.6, ventX + ventW, ly - 0.6, alpha(Materials.metalLight, 0.7), 0.8);
+  }
+  ctx.restore();
+  for (const t of [0.1, 0.9]) {
+    circle(ctx, bx + bw * t, by + bh * 0.12, 0.85, alpha(Materials.metalLight, 0.8));
+    circle(ctx, bx + bw * t, by + bh * 0.88, 0.85, alpha(Materials.metalLight, 0.55));
+  }
+  // 电气警示铭牌（闪电剪影，§7.3 不出现文字）
+  const plateX = bx + bw * 0.7;
+  const plateY = by + bh * 0.54;
+  fillRectRound(ctx, plateX - bw * 0.1, plateY - bh * 0.2, bw * 0.2, bh * 0.4, 1, Materials.metalDark, alpha('#14100a', 0.8), 0.8);
+  ctx.beginPath();
+  ctx.moveTo(plateX + bw * 0.03, plateY - bh * 0.14);
+  ctx.lineTo(plateX - bw * 0.055, plateY + bh * 0.02);
+  ctx.lineTo(plateX, plateY + bh * 0.02);
+  ctx.lineTo(plateX - bw * 0.03, plateY + bh * 0.15);
+  ctx.lineTo(plateX + bw * 0.06, plateY - bh * 0.045);
+  ctx.lineTo(plateX + bw * 0.008, plateY - bh * 0.045);
+  ctx.closePath();
+  ctx.fillStyle = mix(Ui.highlight, Materials.honey, 0.35);
+  ctx.fill();
+  // 箱盖顶面（左上受光最强）
+  fillRectRound(ctx, bx - 2, by - bh * 0.15, bw + 4, bh * 0.18, 1.6, Materials.metalLight, alpha(Materials.metalDark, 0.9), 1);
+  for (let i = 1; i < 3; i++) {
+    line(ctx, bx + bw * (i / 3), by - bh * 0.13, bx + bw * (i / 3), by - bh * 0.01, alpha(Materials.metalDark, 0.42), 0.8);
+  }
+  // 排气筒：管身 + 管口烟炱 + 防雨帽 + 三号浓烟
+  const stackX = bx + bw * 0.82;
+  const stackW = w * 0.075;
+  const stackTop = by - h * 0.3;
+  fillRectRound(ctx, stackX - stackW / 2, stackTop, stackW, by - bh * 0.06 - stackTop, 1, Materials.metalDark, alpha('#150f09', 0.82), 0.9);
+  fillRectRound(ctx, stackX - stackW * 0.34, stackTop + 1.6, stackW * 0.26, by - stackTop - 4, 0.6, alpha(Materials.metal, 0.8));
+  ellipse(ctx, stackX, stackTop + 1.4, stackW * 0.5, stackW * 0.26, alpha('#2b241f', 0.9));
+  fillRectRound(ctx, stackX - stackW * 0.84, stackTop - 2.8, stackW * 1.68, 2.8, 1, Materials.metal, alpha(Materials.metalDark, 0.9), 0.8);
+  const puffRng = makeRng(seedFrom('generator') + 5);
+  for (let i = 0; i < 3; i++) {
+    circle(
+      ctx,
+      stackX + 1.4 + i * 4 + puffRng.range(-0.7, 0.7),
+      stackTop - 3.4 - i * 3,
+      1.8 + i * 1.5,
+      alpha(mix(Sky.cloud, Materials.metalDark, 0.22 + i * 0.16), 0.44 - i * 0.1)
+    );
+  }
+  // 燃油桶 + 输油管
+  const drumX = cx + w * 0.33;
+  const drumW = w * 0.16;
+  const drumH = h * 0.2;
+  fillRectRound(ctx, drumX - drumW / 2, padTop - drumH, drumW, drumH, 2, mix(Materials.metalDark, Terrain.rockMid, 0.35), alpha('#1a1611', 0.85), 1);
+  ellipse(ctx, drumX, padTop - drumH, drumW * 0.5, drumW * 0.18, Materials.metalLight, alpha(Materials.metalDark, 0.9), 0.7);
+  for (const t of [0.34, 0.66]) {
+    line(ctx, drumX - drumW * 0.42, padTop - drumH * t, drumX + drumW * 0.42, padTop - drumH * t, alpha(Materials.metal, 0.75), 1.1);
+  }
+  circle(ctx, drumX + drumW * 0.2, padTop - drumH - 0.2, 1.1, Materials.copper);
+  line(ctx, drumX - drumW / 2, padTop - drumH * 0.5, bx + bw, by + bh * 0.72, Materials.barkDark, 2.2);
+  line(ctx, drumX - drumW / 2, padTop - drumH * 0.5 - 1.1, bx + bw, by + bh * 0.72 - 1.1, alpha(Materials.metal, 0.4), 0.8);
+  // 煤堆：与锻炉木炭同一形状语言，但堆在台基上而非炉前
+  const coalX = cx + w * 0.15;
+  const coalRng = makeRng(seedFrom('generator-coal'));
+  for (let i = 0; i < 5; i++) {
+    const lx = coalX + coalRng.range(-3, 4);
+    const lr = coalRng.range(1.3, 2.5);
+    fillBlob(ctx, lx, padTop - lr * 0.55, lr, lr * 0.72, i % 2 ? Materials.metalDark : mix(Terrain.rockDeep, '#2f2a26', 0.5), i * 5, 0.3);
+    circle(ctx, lx - lr * 0.3, padTop - lr * 1.05, lr * 0.24, alpha(Materials.stoneLight, 0.45));
+  }
+}
+
+/**
+ * 生物质电厂（§20 木材循环末端）：石砌炉体 + 金属进料斗（口沿塞秸秆）+ 投料口炉火 + 秸秆垛。
+ * 与锻炉区分：这里是"漏斗往炉子里喂作物残余"，燃料堆是方形草垛而不是矿石/木炭。
+ */
+function biomassPlant(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const cx = w * 0.5;
+  const groundY = h - 2;
+  groundShadow(ctx, cx, groundY, w * 0.46, h * 0.06, 0.28);
+  const bw = w * 0.42;
+  const bh = h * 0.3;
+  const bx = cx - w * 0.38;
+  const by = groundY - h * 0.06 - bh;
+  chimney(ctx, bx + bw * 0.06, by - h * 0.02, w * 0.08, h * 0.26, seedFrom('biomass-stack'));
+  stoneWall(ctx, bx, by, bw, bh, seedFrom('biomassPlant'));
+  fillRectRound(ctx, bx - 2.2, by - h * 0.055, bw + 4.4, h * 0.06, 1.4, Materials.roofSlate, alpha(Materials.roofSlateDark, 0.92), 1);
+
+  // 进料斗：上宽下窄的金属漏斗，左面受光
+  const hopX = bx + bw * 0.58;
+  const hopTopY = by - h * 0.24;
+  const hopW = w * 0.34;
+  const hopNeck = w * 0.12;
+  ctx.beginPath();
+  ctx.moveTo(hopX - hopW / 2, hopTopY);
+  ctx.lineTo(hopX + hopW / 2, hopTopY);
+  ctx.lineTo(hopX + hopNeck / 2, by - h * 0.03);
+  ctx.lineTo(hopX - hopNeck / 2, by - h * 0.03);
+  ctx.closePath();
+  ctx.fillStyle = Materials.metal;
+  ctx.fill();
+  ctx.strokeStyle = alpha(Materials.metalDark, 0.9);
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(hopX - hopW / 2, hopTopY);
+  ctx.lineTo(hopX, hopTopY);
+  ctx.lineTo(hopX, by - h * 0.03);
+  ctx.lineTo(hopX - hopNeck / 2, by - h * 0.03);
+  ctx.closePath();
+  ctx.fillStyle = alpha(shade(Materials.metal, 0.38), 0.5);
+  ctx.fill();
+  ellipse(ctx, hopX, hopTopY, hopW / 2, 3, Materials.metalLight, alpha(Materials.metalDark, 0.9), 0.9);
+  ellipse(ctx, hopX, hopTopY + 0.4, hopW * 0.4, 2, alpha('#1a1611', 0.85));
+  // 斗口的秸秆与青贮：一眼看出烧的是植物
+  const strawRng = makeRng(seedFrom('biomass-straw'));
+  for (let i = 0; i < 7; i++) {
+    const sx = hopX + strawRng.range(-hopW * 0.34, hopW * 0.34);
+    const ang = -Math.PI / 2 + strawRng.range(-0.65, 0.65);
+    leafShape(
+      ctx,
+      sx,
+      hopTopY - 0.6,
+      strawRng.range(6, 11),
+      1.1,
+      ang,
+      i % 3 === 0 ? PAL.cropLeaf : i % 2 ? Materials.hay : Materials.hayLight,
+      alpha(Materials.hayDark, 0.5)
+    );
+  }
+
+  // 投料门里的炉火
+  const mouthW = bw * 0.44;
+  const mouthH = bh * 0.34;
+  const mouthX = bx + bw * 0.44;
+  const mouthY = groundY - h * 0.07;
+  fillRectRound(ctx, mouthX - mouthW / 2 - 1.4, mouthY - mouthH - 1.4, mouthW + 2.8, mouthH + 2.8, 1.2, Materials.metalDark, alpha('#150f09', 0.8), 0.8);
+  fillRectRound(ctx, mouthX - mouthW / 2, mouthY - mouthH, mouthW, mouthH, 1, alpha('#1b120a', 0.95));
+  const fireG = ctx.createLinearGradient(mouthX, mouthY - mouthH, mouthX, mouthY);
+  fireG.addColorStop(0, alpha(Materials.fruitYellow, 0.9));
+  fireG.addColorStop(0.55, alpha(Materials.carrotOrange, 0.85));
+  fireG.addColorStop(1, alpha(Materials.roofTileDark, 0.8));
+  ctx.save();
+  rectPath(ctx, mouthX - mouthW / 2 + 1, mouthY - mouthH + 1, mouthW - 2, mouthH - 2, 0.8);
+  ctx.fillStyle = fireG;
+  ctx.fill();
+  ctx.restore();
+  const fireRng = makeRng(seedFrom('biomass-fire'));
+  for (let i = 0; i < 4; i++) {
+    const fx = mouthX + fireRng.range(-mouthW * 0.28, mouthW * 0.28);
+    const fh = fireRng.range(mouthH * 0.4, mouthH * 0.85);
+    ctx.beginPath();
+    ctx.moveTo(fx - 1.4, mouthY - 1);
+    ctx.quadraticCurveTo(fx, mouthY - fh, fx + 1.4, mouthY - 1);
+    ctx.closePath();
+    ctx.fillStyle = alpha(fireRng.next() > 0.5 ? Materials.honey : Materials.fruitRed, 0.62);
+    ctx.fill();
+  }
+  // 炉灰堆 + 余烬
+  fillBlob(ctx, bx - w * 0.02, groundY - 3, w * 0.075, h * 0.04, mix(Terrain.rock, Materials.stoneDark, 0.45), seedFrom('biomass-ash'), 0.24);
+  circle(ctx, bx - w * 0.035, groundY - 4.6, 1.1, alpha(Materials.fruitYellow, 0.6));
+
+  // 燃料垛：方形秸秆捆两层 + 一捆散装草垛 + 两根薪柴
+  const baleX = cx + w * 0.28;
+  fillRectRound(ctx, baleX - w * 0.14, groundY - h * 0.16, w * 0.28, h * 0.16, 2, Materials.hay, alpha(Materials.hayDark, 0.92), 1);
+  fillRectRound(ctx, baleX - w * 0.09, groundY - h * 0.27, w * 0.18, h * 0.11, 1.8, mix(Materials.hay, Materials.hayLight, 0.4), alpha(Materials.hayDark, 0.9), 0.9);
+  for (const t of [0.3, 0.68]) {
+    line(ctx, baleX - w * 0.14 + w * 0.28 * t, groundY - h * 0.155, baleX - w * 0.14 + w * 0.28 * t, groundY - 0.8, alpha(Materials.hayDark, 0.7), 1);
+    line(ctx, baleX - w * 0.09 + w * 0.18 * t, groundY - h * 0.265, baleX - w * 0.09 + w * 0.18 * t, groundY - h * 0.165, alpha(Materials.hayDark, 0.6), 0.9);
+  }
+  line(ctx, baleX - w * 0.13, groundY - h * 0.145, baleX + w * 0.13, groundY - h * 0.145, alpha(Materials.hayLight, 0.65), 1.2);
+  hayBale(ctx, cx + w * 0.04, groundY - h * 0.05, 5.4, seedFrom('biomass-loose'));
+  for (const dir of [0, 1]) {
+    ellipse(ctx, bx + bw + w * 0.03 + dir * 3, groundY - 3 - dir * 3.4, 2.6, 1.9, Materials.barkLight, alpha(Materials.barkDark, 0.85), 0.7);
+    ellipse(ctx, bx + bw + w * 0.03 + dir * 3, groundY - 3 - dir * 3.4, 1.1, 0.8, alpha(Materials.plankLight, 0.8));
+  }
+}
+
+/** 储能电池组（§21 §22 削峰填谷）：立式金属柜 + 电芯抽屉 + 电量指示 + 铜母线接地 */
+function batteryBank(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const cx = w * 0.5;
+  const groundY = h - 2;
+  const padH = h * 0.07;
+  groundShadow(ctx, cx, groundY, w * 0.4, h * 0.05, 0.28);
+  fillRectRound(
+    ctx,
+    cx - w * 0.42,
+    groundY - padH,
+    w * 0.84,
+    padH,
+    1.6,
+    mix(Terrain.stoneTile, Materials.stone, 0.4),
+    alpha(Materials.stoneDark, 0.9),
+    1
+  );
+  const cabW = w * 0.64;
+  const cabH = h * 0.58;
+  const left = cx - cabW / 2;
+  const top = groundY - padH - cabH;
+  fillRectRound(ctx, left - 1.4, top - 1.4, cabW + 2.8, cabH + 1.6, 2.4, Materials.metalDark, alpha('#14100a', 0.85), 1);
+  fillRectRound(ctx, left, top, cabW, cabH, 1.6, Materials.metal);
+  ctx.save();
+  rectPath(ctx, left, top, cabW, cabH, 1.6);
+  ctx.clip();
+  const faceG = ctx.createLinearGradient(left, top, left + cabW, top + cabH);
+  faceG.addColorStop(0, alpha(Materials.metalLight, 0.55));
+  faceG.addColorStop(0.5, alpha(Materials.metal, 0));
+  faceG.addColorStop(1, alpha(Materials.metalDark, 0.55));
+  ctx.fillStyle = faceG;
+  ctx.fillRect(left, top, cabW, cabH);
+  ctx.restore();
+  // 柜顶散热帽
+  fillRectRound(ctx, left - 2.4, top - 4.6, cabW + 4.8, 4.4, 1.2, Materials.metalLight, alpha(Materials.metalDark, 0.9), 0.9);
+  for (let i = 0; i < 3; i++) {
+    const gx = left + cabW * (0.26 + i * 0.24);
+    line(ctx, gx, top - 3.8, gx, top - 1.4, alpha(Materials.metalDark, 0.7), 0.9);
+  }
+  // 充电指示：四格电量条，末格留空表示未充满
+  const indW = cabW * 0.66;
+  const indH = h * 0.09;
+  const indX = cx - indW / 2;
+  const indY = top + h * 0.03;
+  const segW = (indW - 3) / 4;
+  fillRectRound(ctx, indX - 1, indY - 1, indW + 2, indH + 2, 1, Materials.metalDark, alpha('#10161b', 0.85), 0.8);
+  const litTone = mix(Ui.ghostValid, PAL.cropLeaf, 0.4);
+  for (let i = 0; i < 4; i++) {
+    fillRectRound(ctx, indX + 1.4 + i * segW, indY + 1, segW - 1.2, indH - 2, 0.4, i < 3 ? litTone : alpha(Materials.stoneDark, 0.85));
+  }
+  circle(ctx, indX + indW + 1.8, indY + indH * 0.5, 0.9, alpha(Materials.fruitYellow, 0.85));
+  // 电芯抽屉模组：三段同色带 + 端子 + 状态灯
+  const cellX = left + cabW * 0.1;
+  const cellW = cabW * 0.8;
+  for (let i = 0; i < 3; i++) {
+    const cy = top + cabH * (0.26 + i * 0.23);
+    const ch = cabH * 0.18;
+    fillRectRound(ctx, cellX, cy, cellW, ch, 1, mix(Materials.metalLight, Materials.stoneLight, 0.45), alpha(Materials.metalDark, 0.85), 0.8);
+    line(ctx, cellX + 1, cy + ch * 0.52, cellX + cellW - 1, cy + ch * 0.52, alpha(Materials.stoneDark, 0.5), 0.8);
+    for (const t of [0.26, 0.58]) {
+      circle(ctx, cellX + cellW * t, cy + ch * 0.24, 0.8, Materials.metalDark);
+    }
+    circle(ctx, cellX + cellW - 1.8, cy + ch * 0.76, 0.9, i === 2 ? alpha(Materials.honey, 0.9) : alpha(litTone, 0.9));
+  }
+  // 铜母线 + 接地电缆
+  const barX = left + cabW + 0.6;
+  fillRectRound(ctx, barX, top + cabH * 0.28, 1.8, cabH * 0.5, 0.5, Materials.copper, alpha(mix(Materials.copper, Materials.barkDark, 0.5), 0.8), 0.6);
+  for (let i = 0; i < 3; i++) {
+    const wy = top + cabH * (0.34 + i * 0.16);
+    line(ctx, cellX + cellW, wy, barX, wy, alpha(Materials.copper, 0.85), 1);
+  }
+  line(ctx, barX + 0.9, top + cabH * 0.78, w - 2.4, groundY - padH - 0.6, Materials.copper, 1.8);
+  fillRectRound(ctx, w - 4, groundY - padH + 0.4, 3, 2.8, 0.6, Materials.metalDark);
+  for (const t of [0.08, 0.92]) {
+    circle(ctx, left + cabW * t, top + cabH * 0.06, 0.8, alpha(Materials.metalLight, 0.8));
+    circle(ctx, left + cabW * t, top + cabH * 0.96, 0.8, alpha(Materials.metalLight, 0.55));
+  }
+}
+
+/** 污水处理厂（§19 高级阶段）：格栅过滤箱 + 沉淀池两格（脏→净）+ 连管与清水外排 */
+function sewagePlant(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const cx = w * 0.5;
+  const groundY = h - 2;
+  const apronY = groundY - h * 0.12;
+  groundShadow(ctx, cx, groundY, w * 0.46, h * 0.055, 0.26);
+  fillRectRound(
+    ctx,
+    cx - w * 0.46,
+    apronY,
+    w * 0.92,
+    h * 0.12,
+    2.4,
+    mix(Terrain.stoneTile, Materials.stone, 0.5),
+    alpha(Materials.stoneDark, 0.85),
+    1
+  );
+  for (let i = 1; i < 4; i++) {
+    const sx = cx - w * 0.46 + i * w * 0.23;
+    line(ctx, sx, apronY + 1.2, sx, groundY - 1, alpha(Materials.stoneDark, 0.35), 0.9);
+  }
+
+  // 后侧过滤箱：石砌箱体 + 金属格栅盖
+  const boxW = w * 0.26;
+  const boxH = h * 0.22;
+  const boxX = cx - w * 0.45;
+  const boxY = apronY + 2 - boxH;
+  stoneWall(ctx, boxX, boxY, boxW, boxH, seedFrom('sewage-filter'));
+  fillRectRound(ctx, boxX - 1.4, boxY - 3.4, boxW + 2.8, 3.8, 1.1, Materials.metal, alpha(Materials.metalDark, 0.9), 0.9);
+  for (let i = 0; i < 3; i++) {
+    const gx = boxX + 1 + (i + 0.5) * ((boxW - 2) / 3);
+    line(ctx, gx, boxY - 3, gx, boxY - 0.3, alpha(Materials.metalDark, 0.75), 0.9);
+  }
+
+  // 左侧进水立管 + 横管：把"污水进厂"的方向感立起来，同时补出厂区高度
+  const riserX = cx - w * 0.44;
+  const mainY = groundY - h * 0.52;
+  const dropX = boxX + boxW * 0.78;
+  line(ctx, riserX, apronY + 3, riserX, mainY, Materials.metal, 3.4);
+  line(ctx, riserX + 1.3, apronY + 3, riserX + 1.3, mainY, alpha(Materials.metalLight, 0.6), 1.1);
+  line(ctx, riserX, mainY + 1.4, dropX, mainY + 1.4, alpha(Materials.metalDark, 0.8), 3.2);
+  line(ctx, riserX, mainY, dropX, mainY, Materials.metal, 3.2);
+  line(ctx, riserX, mainY - 1, dropX, mainY - 1, alpha(Materials.metalLight, 0.65), 1);
+  line(ctx, dropX, mainY, dropX, boxY - 2.6, Materials.metal, 3);
+  ellipse(ctx, riserX + (dropX - riserX) * 0.5, mainY, 0.9, 2.1, alpha(Materials.metalDark, 0.8), alpha(Materials.metalLight, 0.65), 0.6);
+  ellipse(ctx, dropX, boxY - 2.6, 2.6, 1.4, alpha(Materials.metalDark, 0.85));
+  ellipse(ctx, riserX, apronY + 3.4, 2.8, 1.4, Materials.metal, alpha(Materials.metalDark, 0.9), 0.8);
+
+  const tankRx = w * 0.13;
+  const tankRy = h * 0.085;
+  const tankY = groundY - h * 0.13;
+  const tank = (x: number, fill: string, sheen: string, seed: number): void => {
+    ellipse(ctx, x, tankY + 2, tankRx + 2.6, tankRy + 1.8, mix(Terrain.stoneTileDark, Materials.stoneDark, 0.45));
+    ellipse(ctx, x, tankY, tankRx + 2.2, tankRy + 1.4, Materials.stone, alpha(Materials.stoneDark, 0.9), 1);
+    ctx.beginPath();
+    ctx.ellipse(x, tankY, tankRx, tankRy, 0, 0, TAU);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    const g = ctx.createLinearGradient(x - tankRx, tankY - tankRy, x + tankRx, tankY + tankRy);
+    g.addColorStop(0, alpha(sheen, 0.55));
+    g.addColorStop(1, alpha(mix(PAL.waterDark, '#0e2735', 0.5), 0.6));
+    ctx.fillStyle = g;
+    ctx.fillRect(x - tankRx, tankY - tankRy, tankRx * 2, tankRy * 2);
+    for (let i = 0; i < 3; i++) {
+      // 高光放在左上（光源侧），避免在池心画出"笑脸"式的同心下半弧
+      ctx.beginPath();
+      ctx.ellipse(
+        x - tankRx * 0.22,
+        tankY - tankRy * 0.18,
+        tankRx * (0.3 + i * 0.22),
+        tankRy * (0.34 + i * 0.24),
+        0,
+        Math.PI * 1.02,
+        Math.PI * 1.52
+      );
+      ctx.strokeStyle = alpha(sheen, 0.45 - i * 0.1);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    ctx.restore();
+    const rng = makeRng(seed);
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * TAU + rng.range(-0.1, 0.1);
+      fillBlob(
+        ctx,
+        x + Math.cos(a) * (tankRx + 1.6),
+        tankY + Math.sin(a) * (tankRy + 0.9),
+        2.4,
+        1.6,
+        i % 2 ? Materials.stone : Materials.stoneLight,
+        i * 4,
+        0.3
+      );
+    }
+  };
+  const dirtyX = cx + w * 0.02;
+  const cleanX = cx + w * 0.3;
+  tank(dirtyX, mix(PAL.waterDark, Materials.compostDark, 0.5), mix(Materials.hayDark, PAL.soil, 0.35), seedFrom('sewage-dirty'));
+  tank(cleanX, PAL.water, PAL.waterLight, seedFrom('sewage-clean'));
+  // 脏池浮渣：只堆在背光的右下侧，避免与水面高光组成错觉
+  const scumRng = makeRng(seedFrom('sewage-scum'));
+  for (let i = 0; i < 2; i++) {
+    fillBlob(
+      ctx,
+      dirtyX + scumRng.range(tankRx * 0.08, tankRx * 0.52),
+      tankY + scumRng.range(tankRy * 0.05, tankRy * 0.4),
+      scumRng.range(1.4, 2.2),
+      1,
+      alpha(mix(Materials.hayDark, PAL.soilDark, 0.4), 0.5),
+      i * 6,
+      0.3
+    );
+  }
+  line(ctx, boxX + boxW - 0.5, boxY + boxH * 0.5, dirtyX - tankRx - 0.6, tankY - 1.2, Materials.metal, 3);
+  // 沉淀池之间的连管（拱起跨过池沿）
+  const pipeTop = tankY - tankRy - h * 0.09;
+  ctx.beginPath();
+  ctx.moveTo(dirtyX + 1, tankY - tankRy - 2.4);
+  ctx.quadraticCurveTo((dirtyX + cleanX) / 2, pipeTop, cleanX - 1, tankY - tankRy - 2.4);
+  ctx.strokeStyle = Materials.metalDark;
+  ctx.lineWidth = 3.4;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(dirtyX + 1, tankY - tankRy - 3.4);
+  ctx.quadraticCurveTo((dirtyX + cleanX) / 2, pipeTop - 1, cleanX - 1, tankY - tankRy - 3.4);
+  ctx.strokeStyle = alpha(Materials.metalLight, 0.7);
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  for (const px of [dirtyX + 1, cleanX - 1]) {
+    ellipse(ctx, px, tankY - tankRy - 2.4, 2, 2, Materials.metal, alpha(Materials.metalDark, 0.9), 0.7);
+  }
+  // 中途泵 + 手轮：把两级池连成一套工艺
+  const pumpX = (dirtyX + cleanX) / 2;
+  const pumpY = groundY - h * 0.075;
+  fillRectRound(ctx, pumpX - 3.6, pumpY, 7.2, h * 0.075, 1.2, Materials.metalDark, alpha('#14100a', 0.8), 0.8);
+  ellipse(ctx, pumpX, pumpY, 3.6, 1.5, Materials.metal, alpha(Materials.metalDark, 0.85), 0.7);
+  line(ctx, pumpX + 2.6, pumpY - 0.5, pumpX + 2.6, pumpY - 4, Materials.metalDark, 1.4);
+  ellipse(ctx, pumpX + 2.6, pumpY - 5.2, 2.6, 2.2, alpha(Materials.metal, 0.95), alpha(Materials.metalDark, 0.9), 0.8);
+  line(ctx, pumpX, pumpY - 5.2, pumpX + 5.2, pumpY - 5.2, alpha(Materials.metalDark, 0.85), 0.9);
+  line(ctx, pumpX + 2.6, pumpY - 7.4, pumpX + 2.6, pumpY - 3, alpha(Materials.metalDark, 0.85), 0.9);
+  // 清水出口：溢流短管 + 台面上的净水流，全部留在画布内
+  const spoutX = cleanX + tankRx * 0.35;
+  fillRectRound(ctx, spoutX, tankY + tankRy * 0.4, w * 0.07, 3.4, 1, Materials.metal, alpha(Materials.metalDark, 0.9), 0.8);
+  line(ctx, spoutX + w * 0.07 - 0.8, tankY + tankRy * 0.5, spoutX + w * 0.07 + 0.4, groundY - 3.4, alpha(PAL.waterLight, 0.8), 1.6);
+  ellipse(ctx, spoutX + w * 0.07 + 0.2, groundY - 2.2, 3.6, 1.5, alpha(PAL.waterLight, 0.5), alpha(PAL.water, 0.6), 0.8);
+  // 净水侧的湿地植物（§18 生态反馈）
+  const reedRng = makeRng(seedFrom('sewage-reed'));
+  for (let i = 0; i < 3; i++) {
+    leafShape(
+      ctx,
+      boxX + 2 + i * 3.2 + reedRng.range(-0.6, 0.6),
+      groundY - 1,
+      reedRng.range(6, 9),
+      1.3,
+      -Math.PI / 2 + reedRng.range(-0.35, 0.35),
+      PAL.cropLeafDark
+    );
+  }
+}
+
+/**
+ * 村学（§23 公共设施 / §25 §35）：暖色抹灰 + 大黑板窗 + 屋脊铜钟 + 门前石阶与书箱。
+ * 与民居区分：无烟囱、无木构架、不挂花盆，靠钟与黑板说话。
+ */
+function school(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const doorW = w * 0.19;
+  const shell = shellFrom(ctx, w, h, {
+    variant: 'school',
+    wall: mix(Materials.plaster, Materials.adobe, 0.35),
+    roof: Materials.roofTile,
+    wallRatio: 0.46,
+    windows: 0,
+    doorW
+  });
+  const x = shell.cx - shell.wallW / 2;
+  const y = shell.groundY - shell.wallH;
+  // 石砌墙基：公共建筑的厚重感
+  const plinthY = shell.groundY - 5;
+  for (const seg of [
+    [x, shell.cx - doorW * 0.62 - x],
+    [shell.cx + doorW * 0.62, x + shell.wallW - shell.cx - doorW * 0.62]
+  ]) {
+    if (seg[1]! > 0.5) {
+      fillRectRound(ctx, seg[0]!, plinthY, seg[1]!, 5.4, 1, mix(Materials.stone, Terrain.stoneTile, 0.4), alpha(Materials.stoneDark, 0.8), 0.8);
+    }
+  }
+  // 黑板窗：木框 + 墨绿板面 + 抽象粉笔痕
+  const boardX = x + shell.wallW * 0.03;
+  const boardW = shell.wallW * 0.34;
+  const boardY = y + shell.wallH * 0.16;
+  const boardH = shell.wallH * 0.46;
+  fillRectRound(ctx, boardX - 1.2, boardY - 1.2, boardW + 2.4, boardH + 2.4, 1.4, Materials.plankDark, alpha('#1a1109', 0.8), 0.9);
+  fillRectRound(ctx, boardX, boardY, boardW, boardH, 0.8, mix(PAL.leafDark, Materials.denim, 0.45));
+  const chalk = alpha('#eef6fa', 0.55);
+  line(ctx, boardX + 2, boardY + boardH * 0.26, boardX + boardW * 0.52, boardY + boardH * 0.26, chalk, 1);
+  line(ctx, boardX + 2, boardY + boardH * 0.5, boardX + boardW * 0.74, boardY + boardH * 0.5, alpha('#eef6fa', 0.42), 1);
+  line(ctx, boardX + 2, boardY + boardH * 0.72, boardX + boardW * 0.4, boardY + boardH * 0.72, alpha('#eef6fa', 0.34), 1);
+  ctx.beginPath();
+  ctx.arc(boardX + boardW * 0.76, boardY + boardH * 0.64, boardH * 0.18, 0.3, TAU * 0.72);
+  ctx.strokeStyle = alpha('#eef6fa', 0.4);
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
+  fillRectRound(ctx, boardX - 0.6, boardY + boardH + 0.8, boardW + 1.2, 2, 0.6, Materials.plankLight, alpha(Materials.plankDark, 0.7), 0.6);
+  circle(ctx, boardX + boardW * 0.14, boardY + boardH + 1.8, 0.8, Feather.white);
+  // 右侧教室窗（灯火）
+  windowLite(ctx, x + shell.wallW * 0.76, y + shell.wallH * 0.42, shell.wallW * 0.17, shell.wallH * 0.3, true);
+  // 校门过梁与台阶
+  fillRectRound(ctx, shell.cx - doorW * 0.66, y + shell.wallH * 0.3, doorW * 1.32, 2.6, 0.8, Materials.stone, alpha(Materials.stoneDark, 0.85), 0.7);
+  fillRectRound(ctx, shell.cx - doorW * 0.8, shell.groundY - 3, doorW * 1.6, 3.8, 1.2, mix(Terrain.stoneTile, Materials.stone, 0.45), alpha(Materials.stoneDark, 0.85), 0.8);
+  // 屋脊钟架 + 铜铃：全村集合的信号，公共建筑专属
+  const apexY = y - shell.rise;
+  const bellY = apexY - 8;
+  for (const dir of [-1, 1]) {
+    fillRectRound(ctx, shell.cx + dir * 5 - 0.9, bellY - 1, 1.8, apexY - bellY + 2.5, 0.5, Materials.plankDark);
+  }
+  fillRectRound(ctx, shell.cx - 6.6, bellY - 2.8, 13.2, 2.4, 0.8, Materials.plank, alpha(Materials.plankDark, 0.9), 0.7);
+  fillBlob(ctx, shell.cx, bellY + 1.4, 3.2, 2.8, Materials.honey, seedFrom('school-bell'), 0.1, alpha(mix(Materials.copper, Materials.barkDark, 0.4), 0.9), 0.8);
+  ellipse(ctx, shell.cx, bellY + 3.8, 3.2, 1.1, mix(Materials.copper, Materials.honey, 0.5), alpha(Materials.barkDark, 0.6), 0.6);
+  circle(ctx, shell.cx, bellY + 5.2, 0.8, Materials.barkDark);
+  for (let i = 0; i < 2; i++) {
+    ctx.beginPath();
+    ctx.arc(shell.cx, bellY + 1.4, 5 + i * 2.6, -2.5, -0.7);
+    ctx.strokeStyle = alpha(Materials.metalLight, 0.4 - i * 0.14);
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+  }
+  // 门前修剪整齐的黄杨球（公共绿化，而非民居花盆）
+  const hedgeRng = makeRng(seedFrom('school-hedge'));
+  for (const dir of [-1, 1]) {
+    const hx = shell.cx + dir * w * 0.3;
+    fillRectRound(ctx, hx - 4.8, shell.groundY - 7, 9.6, 7, 2.4, mix(PAL.leafDark, PAL.cropLeafDark, 0.4), alpha('#22401f', 0.6), 0.8);
+    fillBlob(ctx, hx - 1.4 + hedgeRng.range(-0.5, 0.5), shell.groundY - 8.2, 3.4, 1.7, alpha(PAL.leafLight, 0.85), seedFrom('school-hedge-top') + dir, 0.28);
+    circle(ctx, hx + 2.4, shell.groundY - 5.4, 0.9, alpha(PAL.accent, 0.85));
+  }
+  // 书箱：三摞书压在墙根
+  const bookX = shell.cx + w * 0.16;
+  const bookTones = [Materials.roofTileDark, Materials.plasterShade, Materials.hay];
+  for (let i = 0; i < 3; i++) {
+    const off = i % 2 ? 0.9 : -0.5;
+    fillRectRound(ctx, bookX - 4 + off, shell.groundY - 2.3 - i * 2.1, 8, 2.2, 0.5, bookTones[i]!, alpha('#2b1d10', 0.7), 0.6);
+    line(ctx, bookX - 3 + off, shell.groundY - 1.3 - i * 2.1, bookX + 3.2 + off, shell.groundY - 1.3 - i * 2.1, alpha(Feather.white, 0.6), 0.6);
+  }
+}
+
+/**
+ * 实验室（§30 科技分支，研究站的进阶）：明亮玻璃观察窗（架上架具剪影）+ 屋顶排风筒
+ * + 门前器皿台。与研究站区分：无穹顶、无天线，靠大面积玻璃与烧杯说话。
+ */
+function lab(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const shell = shellFrom(ctx, w, h, {
+    variant: 'lab',
+    wall: mix(Materials.plaster, Materials.stone, 0.3),
+    roof: mix(Materials.metalLight, Materials.roofSlate, 0.45),
+    style: 'flat',
+    wallRatio: 0.52,
+    windows: 0,
+    doorW: w * 0.16
+  });
+  const x = shell.cx - shell.wallW / 2;
+  const y = shell.groundY - shell.wallH;
+  // 观察窗：两层器皿架剪影 + 竖向格条 + 强高光
+  const panelX = x + shell.wallW * 0.06;
+  const panelW = shell.wallW * 0.32;
+  const panelY = y + shell.wallH * 0.14;
+  const panelH = shell.wallH * 0.52;
+  fillRectRound(ctx, panelX - 1.4, panelY - 1.4, panelW + 2.8, panelH + 2.8, 1.4, Materials.metalDark, alpha('#151a20', 0.8), 0.9);
+  fillRectRound(ctx, panelX, panelY, panelW, panelH, 1, mix(Materials.glass, '#ffffff', 0.16), alpha(Materials.metalLight, 0.9), 0.9);
+  ctx.save();
+  rectPath(ctx, panelX, panelY, panelW, panelH, 1);
+  ctx.clip();
+  for (let i = 0; i < 2; i++) {
+    const sy = panelY + panelH * (0.46 + i * 0.36);
+    line(ctx, panelX + 1, sy, panelX + panelW - 1, sy, alpha(Materials.metalDark, 0.55), 1);
+    const rng = makeRng(seedFrom('lab-shelf') + i);
+    for (let k = 0; k < 4; k++) {
+      const fx = panelX + 2.2 + (k * (panelW - 5)) / 4 + rng.range(-0.6, 0.6);
+      const fh = rng.range(panelH * 0.12, panelH * 0.24);
+      fillRectRound(ctx, fx, sy - fh, 2.4, fh, 0.5, alpha(mix(Materials.glassEdge, PAL.waterLight, 0.4), 0.85));
+    }
+  }
+  for (let i = 1; i < 3; i++) {
+    const gx = panelX + (panelW / 3) * i;
+    line(ctx, gx, panelY + 0.5, gx, panelY + panelH - 0.5, alpha(Materials.metalLight, 0.8), 1);
+  }
+  ctx.beginPath();
+  ctx.moveTo(panelX + 1.5, panelY + panelH * 0.8);
+  ctx.lineTo(panelX + panelW * 0.44, panelY + 1.2);
+  ctx.lineTo(panelX + panelW * 0.6, panelY + 1.2);
+  ctx.lineTo(panelX + panelW * 0.18, panelY + panelH * 0.92);
+  ctx.closePath();
+  ctx.fillStyle = alpha('#ffffff', 0.34);
+  ctx.fill();
+  ctx.restore();
+  // 右侧小窗 + 门上的观察玻璃
+  windowLite(ctx, x + shell.wallW * 0.8, y + shell.wallH * 0.36, shell.wallW * 0.14, shell.wallH * 0.26, true);
+  const doorTop = shell.groundY - shell.wallH * 0.62;
+  fillRectRound(ctx, shell.cx - 2.4, doorTop + 2.4, 4.8, 4.2, 0.6, alpha(Materials.glass, 0.95), alpha(Materials.metalDark, 0.8), 0.7);
+  // 屋顶天窗带（比研究站更"亮"的科技体块）
+  fillRectRound(ctx, shell.cx - shell.wallW * 0.06, y - 2.9, shell.wallW * 0.26, 2.6, 0.6, alpha(mix(Materials.glass, '#ffffff', 0.1), 0.92), alpha(Materials.metalLight, 0.9), 0.7);
+  // 排风筒：金属圆筒 + 防雨帽 + 三道冷气
+  const stackX = x + shell.wallW * 0.84;
+  const stackW = w * 0.09;
+  const stackTop = y - h * 0.2;
+  fillRectRound(ctx, stackX - stackW / 2, stackTop, stackW, y - 1.6 - stackTop, 1.2, Materials.metalLight, alpha(Materials.metalDark, 0.9), 0.9);
+  for (let i = 0; i < 2; i++) {
+    const wy = stackTop + 3.6 + i * 3.8;
+    line(ctx, stackX - stackW / 2 + 0.8, wy, stackX + stackW / 2 - 0.8, wy, alpha(Materials.metalDark, 0.55), 0.8);
+  }
+  fillRectRound(ctx, stackX - stackW * 0.8, stackTop - 2.6, stackW * 1.6, 2.8, 1, Materials.metal, alpha(Materials.metalDark, 0.9), 0.8);
+  ellipse(ctx, stackX, stackTop - 2.2, stackW * 0.42, 1.1, alpha(mix(Sky.day, Materials.metalDark, 0.35), 0.9));
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath();
+    ctx.arc(stackX, stackTop - 4, 3 + i * 3.2, -2.6, -0.6);
+    ctx.strokeStyle = alpha(Sky.dayLight, 0.34 - i * 0.1);
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+  }
+  // 门前器皿台：锥形瓶 + 烧杯 + 试管架
+  const benchX = x - 2;
+  const benchW = w * 0.3;
+  const benchY = shell.groundY - h * 0.14;
+  fillRectRound(ctx, benchX, benchY, benchW, 3, 1, Materials.plank, alpha(Materials.plankDark, 0.9), 0.8);
+  for (const t of [0.12, 0.86]) {
+    fillRectRound(ctx, benchX + benchW * t, benchY + 3, 2.2, shell.groundY - benchY - 4.4, 0.6, Materials.plankDark);
+  }
+  const flaskX = benchX + benchW * 0.22;
+  const flaskR = h * 0.05;
+  fillRectRound(ctx, flaskX - 1, benchY - 5.4, 2, 4.2, 0.4, alpha(Materials.glass, 0.9), alpha(Materials.glassDark, 0.85), 0.6);
+  ellipse(ctx, flaskX, benchY - 2.4, flaskR, flaskR * 0.86, alpha(mix(Materials.glass, '#ffffff', 0.12), 0.95), alpha(Materials.glassDark, 0.9), 0.8);
+  ellipse(ctx, flaskX, benchY - 1.5, flaskR * 0.72, flaskR * 0.42, alpha(mix(PAL.waterLight, Materials.herbViolet, 0.4), 0.9));
+  circle(ctx, flaskX - flaskR * 0.4, benchY - 3.4, 0.8, alpha('#ffffff', 0.6));
+  const beakerX = benchX + benchW * 0.54;
+  fillRectRound(ctx, beakerX, benchY - 5, 4.8, 5, 0.8, alpha(Materials.glass, 0.9), alpha(Materials.glassDark, 0.9), 0.7);
+  fillRectRound(ctx, beakerX + 0.6, benchY - 2.2, 3.6, 2.2, 0.4, alpha(mix(PAL.water, Materials.leafGreen, 0.3), 0.85));
+  for (let i = 0; i < 2; i++) {
+    const tx = benchX + benchW * 0.79 + i * 2.6;
+    fillRectRound(ctx, tx, benchY - 6, 1.4, 6, 0.4, alpha(Materials.glassEdge, 0.85), alpha(Materials.glassDark, 0.7), 0.5);
+    circle(ctx, tx + 0.7, benchY - 1.2, 0.7, i === 0 ? alpha(Materials.herbViolet, 0.9) : alpha(Materials.carrotOrange, 0.85));
+  }
+  fillRectRound(ctx, benchX + benchW * 0.75, benchY - 1.6, 5.6, 1.7, 0.5, Materials.plankDark);
+}
+
 /**
  * 土路（§24）：满铺 1x1，斑点用「跨边镜像」绘制，
  * 因此左右/上下相邻地块拼起来是连续纹理，不出现接缝。
@@ -1858,6 +2499,12 @@ const BUILDINGS: Record<string, (ctx: CanvasRenderingContext2D, w: number, h: nu
   sheepPen,
   pigsty,
   smithy,
+  generator,
+  biomassPlant,
+  batteryBank,
+  sewagePlant,
+  school,
+  lab,
   roadDirtTile,
   roadStoneTile
 };

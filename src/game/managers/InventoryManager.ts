@@ -1,9 +1,29 @@
-import type { ItemStack } from '../types';
+import type { GroundItem, ItemStack } from '../types';
 import type { GameState } from '../state/GameState';
-import { PLAYER_INVENTORY_SLOTS } from '../constants';
+import { toast } from '../state/GameState';
+import { PLAYER_INVENTORY_SLOTS, TILE_SIZE } from '../constants';
+import { uid } from '../../utils/math';
 
 // 待提升到 constants.ts：data/items.ts 的 stackSize 缺省时的通用堆叠上限
 const DEFAULT_STACK_SIZE = 99;
+
+/**
+ * 装不下的东西落在脚边，走过来能捡回。
+ * 原来这里是静默截断（返回值被大部分调用方忽略），玩家表现为"砍了树没拿到木头"
+ * "钓上来的鱼凭空消失"——这是最难自查出来的一类丢东西。
+ */
+function dropAtFeet(state: GameState, itemId: string, amount: number): void {
+  if (amount <= 0) return;
+  const tx = Math.floor(state.player.px / TILE_SIZE);
+  const ty = Math.floor((state.player.py - TILE_SIZE * 0.4) / TILE_SIZE);
+  const same = state.groundItemsAt(tx, ty).find((g) => g.itemId === itemId);
+  if (same) same.count += amount;
+  else {
+    const g: GroundItem = { id: uid('ground'), itemId, count: amount, tx, ty, droppedDay: state.clock.day };
+    state.addGroundItem(g);
+  }
+  toast('背包满了，剩下的落在脚边，走过去可捡回', 'warn');
+}
 
 export function count(state: GameState, itemId: string): number {
   let total = 0;
@@ -53,6 +73,7 @@ export function addItem(
     state.player.inventory.push(slot);
     remaining -= put;
   }
+  if (remaining > 0) dropAtFeet(state, itemId, remaining);
   return amount - remaining;
 }
 

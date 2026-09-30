@@ -1,5 +1,5 @@
-import type { HUDStateSnapshot } from './contract';
-import type { EcoMetrics, ItemStack, SkillType } from '../game/types';
+// 只从 contract 取类型：src/ui 不 import 游戏内部模块（docs/architecture.md 的边界）
+import type { EcoMetrics, HUDStateSnapshot, InventorySlotView, SkillType } from './contract';
 import { AUTOSAVE_INTERVAL_MS, ECO_GRADE_THRESHOLDS, PLAYER_INVENTORY_SLOTS } from '../game/constants';
 import {
   BRANCH_LABEL,
@@ -17,7 +17,6 @@ import {
   itemGlyph,
   itemLabel,
   num,
-  one,
   savedAgoLabel,
   setMeter,
   setText,
@@ -39,10 +38,17 @@ import {
   writeCosts
 } from './panelKit';
 import { SERVICE_HELP, SERVICE_PANELS } from './servicePanels';
+import {
+  makeEnergySection,
+  makeHappinessSection,
+  makeRosterSection,
+  makeWaterSection
+} from './villageSections';
 
 /**
  * 抽屉面板：背包 / 建造 / 制作 / 科技 / 生态 / 村庄 / 订单 / 存档 / 帮助
- * + 第二阶段的 畜牧 / 商店 / 设施详情（见 servicePanels.ts）。
+ * + 第二阶段的 畜牧 / 商店 / 设施详情（见 servicePanels.ts）
+ * + 第三阶段的 幸福度十维 / 电网 / 水循环 / 村民名册（见 villageSections.ts，挂在村庄面板里）。
  * 同一时刻只开一个；数据只来自 HUDStateSnapshot 与 host.list*Options()，
  * 点击处理再向 host 取一次最新定义，避免闭包里留着过期的造价/点数。
  */
@@ -70,7 +76,7 @@ const inventoryPanel: PanelDef = {
     const skillGrid = h('div', { class: 'kvs' });
     body.appendChild(skillGrid);
 
-    foot.appendChild(h('span', { class: 'ds', text: '轻点卖 1 件 · 长按卖整组' }));
+    foot.appendChild(h('span', { class: 'ds', text: '食物：轻点吃 · 长按卖整组；材料：轻点卖 1 件' }));
     foot.appendChild(
       pushButton('一键全卖', 'danger', () => {
         ctx.host().sellAll();
@@ -83,20 +89,48 @@ const inventoryPanel: PanelDef = {
       latest = state;
       setText(meta, `${state.inventory.length}/${PLAYER_INVENTORY_SLOTS} 格 · 金币 ${num(state.gold)}`);
 
-      syncKeyed<ItemStack>(grid, state.inventory, (item) => item.itemId, (item) => {
+      syncKeyed<InventorySlotView>(grid, state.inventory, (item) => item.itemId, (item) => {
         const id = item.itemId;
         const count = h('span', { class: 'ct', text: `×${item.count}` });
+        // 能吃的东西：整张卡就是「吃」，卖变成一个小筹码。
+        // 反过来（轻点=卖）会让玩家在快饿死时把粮食一件件卖掉，而且没人会想到
+        // 要先长按；把"吃"做成整卡可点，才是手机上找得到的操作。
+        const eatChip = h('span', { class: 'mini eat', text: '吃', title: `吃掉 ${itemLabel(id)}` });
+        const sell = h('span', { class: 'mini', text: '卖 1' });
+        // 标着「吃」的那颗必须自己能按：玩家点的是字，不是卡片空白
+        eatChip.addEventListener('click', (e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          ctx.host().consumeFood(id);
+          ctx.invalidate();
+        });
+        sell.addEventListener('pointerdown', (e) => e.stopPropagation());
+        sell.addEventListener('click', (e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          ctx.host().sellItem(id, 1);
+          ctx.invalidate();
+        });
         const card = h(
           'div',
-          { class: 'card', 'data-item': id, title: itemLabel(id) },
+          {
+            class: item.edible ? 'card edible' : 'card',
+            'data-item': id,
+            title: item.edible ? `轻点吃掉 ${itemLabel(id)} · 长按卖整组` : itemLabel(id)
+          },
           h('span', { class: 'glyph', text: itemGlyph(id) }),
           h('span', { class: 'nm', text: itemLabel(id) }),
           count,
-          h('span', { class: 'mini', text: '卖' })
+          item.edible ? eatChip : sell
         );
         bindMomentary(
           card,
           () => {
+            if (item.edible) {
+              ctx.host().consumeFood(id);
+              ctx.invalidate();
+              return;
+            }
             ctx.host().sellItem(id, 1);
             ctx.invalidate();
           },
@@ -578,8 +612,6 @@ const VILLAGE_LABEL: Record<string, string> = {
   population: '人口',
   gold: '金币',
   tech: '科技点',
-  energy: '能源结余',
-  water: '蓄水量',
   clock: '游戏时间',
   animals: '动物',
   buildings: '建筑',
@@ -592,16 +624,18 @@ const villagePanel: PanelDef = {
   build(body, foot, meta, ctx) {
     let latest: HUDStateSnapshot | null = null;
     const stats = h('div', { class: 'kvs' });
-    const happyValue = h('span', { class: 'vl', text: '0/100' });
-    const happyMeter = meterBar(0);
-    const happyCard = h(
-      'div',
-      { class: 'metric' },
-      h('div', { class: 'line' }, h('span', { class: 'nm', text: '综合幸福度（十维汇总，§27）' }), happyValue),
-      happyMeter
-    );
+
+    // §27 / §22 / §19 / §25 的四块明细（实现在 villageSections.ts，与村庄状态同一个入口）
+    const happinessSection = makeHappinessSection();
+    const energySection = makeEnergySection();
+    const waterSection = makeWaterSection();
+    const rosterSection = makeRosterSection(ctx);
+
     body.appendChild(stats);
-    body.appendChild(happyCard);
+    body.appendChild(happinessSection.el);
+    body.appendChild(energySection.el);
+    body.appendChild(waterSection.el);
+    body.appendChild(rosterSection.el);
     body.appendChild(section('生态循环'));
     const loop = h('div', { class: 'kvs' });
     body.appendChild(loop);
@@ -610,17 +644,12 @@ const villagePanel: PanelDef = {
     body.appendChild(orders);
     const ordersEmpty = h('div');
     body.appendChild(ordersEmpty);
-    const hint = h('div', {
-      class: 'empty',
-      'data-role': 'settler',
-      text: '还没有村民入住：先造住宅，并保证食物、水、能源与幸福度，村民会陆续到来（§26）。'
-    });
-    body.appendChild(hint);
 
     foot.appendChild(pushButton('生态面板', 'ghost', () => ctx.openPanel('eco')));
     foot.appendChild(pushButton('订单', '', () => ctx.openPanel('orders')));
 
-    const STAT_KEYS = ['population', 'gold', 'tech', 'energy', 'water', 'clock'] as const;
+    // 能源与水不再只有一行摘要：结余/蓄水由下面的电网与水循环区块逐项展开（§22 §19）
+    const STAT_KEYS = ['population', 'gold', 'tech', 'clock'] as const;
     type StatKey = (typeof STAT_KEYS)[number];
     const LOOP_KEYS = ['animals', 'buildings', 'forest', 'eco'] as const;
     type LoopKey = (typeof LOOP_KEYS)[number];
@@ -628,13 +657,13 @@ const villagePanel: PanelDef = {
     return (state) => {
       latest = state;
       setText(meta, `人口 ${state.population} · ${state.eco.buildings} 座建筑`);
-      setText(happyValue, `${state.happiness.overall}/100`);
-      setMeter(happyMeter, state.happiness.overall / 100, toneForRatio(state.happiness.overall / 100));
+      happinessSection.paint(state);
+      energySection.paint(state);
+      waterSection.paint(state);
+      rosterSection.paint(state);
 
       kvGrid<StatKey>(stats, STAT_KEYS, (key) => VILLAGE_LABEL[key] ?? key, (key) => villageValue(key, latest));
       kvGrid<LoopKey>(loop, LOOP_KEYS, (key) => VILLAGE_LABEL[key] ?? key, (key) => loopValue(key, latest));
-
-      hint.hidden = state.population > 0;
 
       syncKeyed(orders, state.orders, (order) => order.orderId, (order) => {
         const left = Math.max(0, order.dueDay - (latest?.clock.day ?? order.dueDay));
@@ -668,7 +697,7 @@ function orderSummary(delivered: Record<string, number>): string {
 }
 
 function villageValue(
-  key: 'population' | 'gold' | 'tech' | 'energy' | 'water' | 'clock',
+  key: 'population' | 'gold' | 'tech' | 'clock',
   state: HUDStateSnapshot | null
 ): string {
   if (!state) return '0';
@@ -679,10 +708,6 @@ function villageValue(
       return num(state.gold);
     case 'tech':
       return num(state.techPoints);
-    case 'energy':
-      return one(state.energy.produced - state.energy.consumed);
-    case 'water':
-      return num(state.water.reservoir);
     default:
       return `${SEASON_LABEL[state.clock.season]} ${clockLabel(state.clock.hour, state.clock.minute)}`;
   }
@@ -916,8 +941,9 @@ const helpPanel: PanelDef = {
     status.appendChild(section('系统状态'));
     status.appendChild(
       helpList([
-        ['已可玩', '移动采集、农业、畜牧全链路（买动物 → 喂食 → 清理 → 收蛋 → 出售）、建造 / 升级 / 拆除、背包出售与商店采购、昼夜 / 季节 / 天气、生态评分、存档读写'],
-        ['正在接入', '钓鱼下竿坐标待 core 暴露目标地块、村民职业与日程明细、幸福度十维拆分、能源管网、自动化物流、灾害、探索遗迹'],
+        ['已可玩', '移动采集、农业、畜牧全链路（买动物 → 喂食 → 清理 → 收蛋 → 出售）、建造 / 升级 / 拆除、背包出售与商店采购、昼夜 / 季节 / 天气、生态评分、存档读写；村庄面板列出十维幸福度、电网供需与停电名单、蓄水对日用量的缺口、村民名册（§27 §22 §19 §25）'],
+        ['正在接入', '传送带与自动物流、灾害（干旱 / 洪水 / 火灾）、探索遗迹与洞穴；电力与水的具体数值要等 core 把 sources / brownout / demand / treatCapacity 填进快照，界面在此之前按"还没有"如实显示'],
+        ['已知限制', '村民日程目前只到时段粒度（在家 / 上工 / 串门），同一时刻所有村民显示的是同一句话，看不到每个人各自走了哪条路（§25 个体行程待接入）'],
         ['设计原则', '每个系统都有数据 / 状态 / 交互 / 反馈，不做纯装饰 UI（§69）']
       ])
     );

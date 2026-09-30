@@ -32,6 +32,7 @@ export class InputController {
   private onToggleBuild: (() => void) | null = null;
   private onCancelBuild: (() => void) | null = null;
   private onOpenPanel: ((name: string) => void) | null = null;
+  private onEat: (() => void) | null = null;
   /** 点地寻路目标（世界坐标），null 表示无 */
   private moveTarget: Phaser.Math.Vector2 | null = null;
 
@@ -51,12 +52,15 @@ export class InputController {
     toggleBuild?: () => void;
     cancelBuild?: () => void;
     panel?: (name: string) => void;
+    /** F 键：从背包里拿一个能吃的吃掉（§10 生存需求必须玩家能主动处理） */
+    eat?: () => void;
   }): void {
     this.onToolSelect = handler.tool ?? null;
     this.onCycleTool = handler.cycle ?? null;
     this.onToggleBuild = handler.toggleBuild ?? null;
     this.onCancelBuild = handler.cancelBuild ?? null;
     this.onOpenPanel = handler.panel ?? null;
+    this.onEat = handler.eat ?? null;
   }
 
   create(): void {
@@ -76,6 +80,7 @@ export class InputController {
     kb.on('keydown-E', () => this.onOpenPanel?.('eco'));
     kb.on('keydown-V', () => this.onOpenPanel?.('village'));
     kb.on('keydown-O', () => this.onOpenPanel?.('orders'));
+    kb.on('keydown-F', () => this.onEat?.());
     for (let i = 0; i < Math.min(9, this.toolShortcuts.length); i++) {
       const index = i;
       kb.on(`keydown-${index + 1}`, () => {

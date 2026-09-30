@@ -75,6 +75,9 @@ export function adaptWater(water: WaterSystem, world: World): WaterFacade {
       }
       state.village.water = { ...water.state };
     },
+    buildingCycle(units) {
+      return water.dailyBuildingCycle(units);
+    },
     /** 只有站在水边或水利建筑旁才取得到水（§19） */
     draw(tx: number, ty: number, amount: number): number {
       const nearWater = world.tilesInRadius(tx, ty, 1.6).some((t) => t.hasWater);

@@ -74,6 +74,8 @@ export interface GameCoreAPI {
   movePlayer(dirX: number, dirY: number, running: boolean, deltaMs: number): void;
   /** 主动作：按当前目标地块与所选工具决定砍/挖/种/浇/收/捡/交谈 */
   primaryAction(): WorkOutcome;
+  /** 吃东西：给 itemId 吃指定那件，不给就挑最顶饿的 */
+  eat(itemId?: string): WorkOutcome;
   selectTool(tool: ToolType): void;
   cycleTool(dir: 1 | -1): void;
   setBuildMode(buildingId: string | null): WorkOutcome;
