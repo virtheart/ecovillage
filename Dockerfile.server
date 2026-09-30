@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # 生态村服务端镜像：跑同一份模拟，但跑在 Node 里而不是浏览器里。
 #
 # 为什么单独一个 Dockerfile 而不是往 nginx 那个里塞一层：前端产物是静态文件，

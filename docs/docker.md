@@ -8,7 +8,7 @@
 |---|---|
 | 端口 | **6001**（容器内外一致） |
 | 绑定 | **0.0.0.0**（`vite --host 0.0.0.0`、nginx `listen 6001 default_server` + `server_name _`） |
-| 局域网访问 | **http://192.168.31.106:6001**（手机与电脑同一路由器） |
+| 局域网访问 | **http://<宿主 LAN IP>:6001**（手机与电脑同一路由器）。IP 是 DHCP 发的，会变：2026-09-30 实测已从 `192.168.31.106` 变成 `192.168.31.181`，手机打不开先 `ifconfig en0 \| grep inet` 看现在这台机器是哪个地址，别急着怀疑部署。 |
 
 `server_name _` + `default_server` 是刻意的：不按 Host 头筛选，
 所以用 IP、`localhost`、任意域名访问都命中同一个站点。手机用 IP 打开不会因为
@@ -64,6 +64,11 @@ docker compose -f docker-compose.prod.yml up -d --build   # 加固生产模式
   → `COPY --from=build /app/dist /usr/share/nginx/html` → `EXPOSE 6001` →
   `CMD ["nginx","-g","daemon off;"]`。
 - 自带 `HEALTHCHECK`（`wget http://127.0.0.1:6001/`）。
+- **服务端镜像 `Dockerfile.server`**：`node:22-alpine` + `pnpm install --frozen-lockfile`，
+  `CMD ["npx","tsx","src/server/net/index.ts"]`，只监听容器内 9060，对外一律走 nginx 的 `/ws`。
+- 两个 Dockerfile 开头**都没有** `# syntax=docker/dockerfile:1` 了：那行会让 BuildKit 每次构建
+  先去 `docker.io` 取 frontend 镜像，而宿主的 Docker Hub 出口经常不通（见 §8）。这两个文件
+  没用到任何 BuildKit 专有语法，去掉它不改变构建结果。
 - 开发模式复用 **同一个 Dockerfile 的 `build` 阶段**（`target: build`），
   避免维护第二份镜像定义。
 
@@ -131,6 +136,9 @@ HMR 与站点走同一个 6001 端口，所以手机访问地址与生产完全�
 | 改了代码手机还是旧画面 | 确认访问的是 dev 编排；生产模式需重新 `up -d --build` |
 | 容器 unhealthy | `docker compose logs web`；`docker exec <c> wget -qO- http://127.0.0.1:6001/` |
 | 构建时 pnpm install 失败 | lockfile 与 pnpm 大版本不匹配（当前 Dockerfile 固定 `pnpm@12`，lockfile v9） |
+| `... registry-1.docker.io ... Bad Gateway` / `failed to resolve source metadata` | Docker Hub 从这台机器出不去（OrbStack 的出口代理 `proxy.orb.internal:8305` 回 502），**不是** Dockerfile 的问题。先把基础镜像从镜像站拉下来再改名成 `FROM` 用的名字，构建就会用本地镜像、不再问 registry：`docker pull docker.m.daocloud.io/library/node:22-alpine && docker tag docker.m.daocloud.io/library/node:22-alpine node:22-alpine`（`nginx:1.27-alpine` 同理；`postgres:16-alpine` 通常已在本地）。 |
+| 起来了但进不了世界 | M1 之后游戏**必须有服务端**（不做本地单机兜底）。`docker compose ps` 看三个服务是否都 healthy；`curl :6001/healthz` 应返回 `{"ok":true,...}`，这条走的是 nginx 反代 |
+| `POSTGRES_PASSWORD is not set` | 项目根缺 `.env`（被 `.gitignore`/`.dockerignore` 排除，不进镜像也不进 git）。照 `.env.example` 建一份，口令自己生成：`openssl rand -hex 24` |
 
 ## 9. 未做的运维项（如实说明）
 

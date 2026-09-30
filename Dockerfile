@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # 《生态村 EcoVillage》生产镜像（AGENTS.md §53 §54）
 #
 # 多阶段：node:22-alpine 构建 dist → nginx:1.27-alpine 托管静态站。
