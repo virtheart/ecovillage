@@ -1,4 +1,3 @@
-import Phaser from 'phaser';
 import { TILE_SIZE, WORK_RANGE_TILES } from '../constants';
 import type { GameState } from '../state/GameState';
 import type { World } from '../world/World';
@@ -83,10 +82,10 @@ export class TargetSelector {
     // 点选优先：玩家在手机上明确点了哪块，就作用在哪块
     const candidate = this.tapped ?? this.occupiedNear(facingTile, 1) ?? facingTile;
     const tile = this.world.getTile(candidate.tx, candidate.ty);
-    const center = new Phaser.Math.Vector2(
-      candidate.tx * TILE_SIZE + TILE_SIZE / 2,
-      candidate.ty * TILE_SIZE + TILE_SIZE / 2
-    );
+    const center = {
+      x: candidate.tx * TILE_SIZE + TILE_SIZE / 2,
+      y: candidate.ty * TILE_SIZE + TILE_SIZE / 2
+    };
     // v4 的 Vector2.subtract 只接受一个参数并原地修改，这里直接算差值更清楚
     const dx = center.x - this.state.player.px;
     const dy = center.y - this.state.player.py;
