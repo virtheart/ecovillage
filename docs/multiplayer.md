@@ -65,13 +65,18 @@ tile 差量与压缩是前置工作，不是优化项。
 
 验收标准（全部要能在浏览器里点出来，不接受"脚本能调通"）：
 
-1. `POST /auth/register`、`POST /auth/login`（argon2 散列，会话 token，密码不进日志）；
+1. `POST /auth/register`、`POST /auth/login`（口令散列最终用 **Node 内置 scrypt**，不是原计划的 argon2 ——
+   argon2 要原生编译，Alpine 镜像里装不上，而"服务端优先零原生编译"是这项目的既有约束；
+   会话 token，密码不进日志）；
    刷新页面后凭会话自动回到村庄；未登录进不了世界。
 2. 世界属于账号：seed 进数据库（补掉"换设备生成另一张图"这个洞）。
 3. 时钟由服务端推进；客户端 `fastForward` 变成申请。
 4. 存档落 Postgres；`SAVE_VERSION` 与字段演进要有显式迁移策略（现在是"版本不符就丢弃"）。
 5. 断线：客户端提示"已断开，正在重连"，重连后拿到最新状态，不出现假死。
-6. 现有三条探针（survival 11、tap-to-act 4、action-consistency 6）在 M1 后仍然全绿。
+6. 回归探针在服务端权威架构下重新跑绿（原来的三条 CDP 探针 `ui-survival` / `ui-tap-to-act` /
+   `ui-action-consistency` 是靠**直接改本地 state** 铺场景的，服务端权威之后客户端改不动了，
+   已删除；它们各自独有的断言分别搬到了 `scripts/ui-m1-live.mjs`（点击管线、按钮文案、单次动作、
+   摇杆手势、健康条数字）和 `scripts/net-gameplay.ts`（种-长-收-吃-打井-喝水））。
 
 ### M2 第二玩家进同一片世界
 
@@ -129,11 +134,37 @@ gold 250→247→249 对得上，未知 op 在消息校验层被拒。
   要测得在 socket 层取帧长，是下一步。
 
 待办（M1 未完项）：
-1. 浏览器端真跑：登录门 → 世界渲染 → 点地干活 → 刷新自动回村 → 拔服务端看"正在重连"。
-   这是 M1 验收第 1/5 条，目前只有裸 ws 探针证据，**没有浏览器证据**。
-2. 现有 4 条 CDP 探针（survival / tap-to-act / action-consistency）是直连本地核心的，
-   场景切成 RemoteCore 后必须重做驱动入口——对应验收第 6 条，现在不成立。
-3. 过天后一包 ~118 KB 的全量资源差量：`ForestrySystem` 每天给每个节点 `ageDays+1`
-   并重算 `stage`，需要查清为什么签名整批变了（可能真变了，也可能是 idle 植物/野花的
-   批量死亡），稳态差量守卫我试写但写坏了已回退，重做。
-4. `SAVE_VERSION` 不匹配现在等于丢档，需要显式迁移策略。
+1. ~~浏览器端真跑~~ **已完成**：常驻探针 `scripts/ui-m1-live.mjs`（`pnpm ui:m1`，14 项全绿，真触屏 +
+   真 Postgres + 真断链）。它验的是：登录门挡住进场 → 点"注册"拿到 `welcome` 且令牌落进
+   `localStorage['ecovillage.sessionToken']`（64 字符）→ `worldFull` 后金币副本与权威一致 →
+   顶栏健康条数字可见 → 点邻格翻出土（服务端差量回来才算）→ 主动作按钮文案 == 核心 verb →
+   一次点击只扣一次耐久 → 点 4 格外的格子自己走过去翻完 → 推摇杆不干活 →
+   掐掉 socket（code 4000）后自己回到 online 且世界没被换 → 刷新凭令牌自动回同一个世界，
+   之前翻的两格仍是 `farmland`。
+   过程中量到的两条**真实约束**（不是 bug，是设计边界）：
+   - 系统入口竖条 `#cluster-panels` 在 390×844 竖屏下占 `x 212～380 / y 406～608`，
+     **压在这块下面的格子玩家点不到**——探针一开始就是被这条骗成"翻土没反应"的（落点回读成了别的格子）。
+   - 服务端一次 `fastForward` 最多夹到 **3 个游戏日**（`messages.ts` 的 `FAST_FORWARD_MAX_DAYS`），
+     客户端要跳更多天必须分几次申请。
+2. ~~存档版本迁移策略~~ **已完成**：`SaveSystem` 现在把"读不出来"拆成
+   `empty / corrupt / too_old / no_migration / future` 五种判决（`loadGameDetailed`、
+   `applyVersionPolicy`、`CoreEnv.onSaveRejected`），只有 `empty` 允许开新荒地；其余四种服务端
+   立刻 `payloadUnreadable=true` 冻住写盘与命令下发，绝不用新生成的世界盖掉库里唯一那份 payload。
+   回归：`scripts/save-version.ts`（`pnpm save:version`，9 项全绿，纯 Node 不需要 Postgres）。
+   `MIGRATIONS` 表当前为空是**如实**的：`SAVE_VERSION` 自首个提交起就是 3，1/2 从未流出去。
+3. 过天后一包 ~118 KB 的全量资源差量（`ForestrySystem` 每天给每个节点 `ageDays+1` 并重算 `stage`）：
+   实测仍未消除，`net-e2e` 的 `stateDiff` 首包 128,951 B、`resources=1630`。稳态差量守卫要重做。
+4. `worldFull` 裸 JSON 实测 **1.66～1.75 MB**（gzip 后的落库 payload 约 839 KB，落盘耗时 82～121 ms，
+   单次往返 139～160 ms）。每次重连都重发一份全量，手机蜂窝网下这就是 1.7 MB/次——
+   要么做 tile 行程编码/按视野裁剪，要么让重连走"增量补发"而不是全量。
+
+---
+
+## 8. 探针清单（跑之前要先起什么）
+
+| 探针 | 命令 | 需要 | 盯的是 |
+| --- | --- | --- | --- |
+| 传输/会话 | `pnpm net:e2e` | Postgres + 服务端 + `DATABASE_URL` | 注册/登录/令牌续期/seed 一致/每条消息实测字节 |
+| 玩法（服务端裁决） | `pnpm net:gameplay` | 同上 | 买种→翻土→播种→推进天数→买粮→吃→打井→喝水→非法 op 被拒 |
+| 存档版本策略 | `pnpm save:version` | 无（纯 Node） | 五种"读不出来"的判决与不许覆盖 |
+| 浏览器实测 | `pnpm ui:m1` | 同上 + 带 `/ws` 代理的 web（默认 6002） | 真触屏、真断链、真云存档回村 |
