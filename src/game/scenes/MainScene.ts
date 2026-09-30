@@ -4,7 +4,7 @@ import { TILE_SIZE, WORLD_PIXEL_H, WORLD_PIXEL_W } from '../constants';
 import { emit, bus } from '../events/EventBus';
 import { GameEvent, WeatherType, type ToolType } from '../types';
 import type { CoreView, GameCoreAPI, WorkOutcome } from '../GameCoreAPI';
-import { createCore } from '../core/createCore';
+import { createRemoteCore } from '../net/remoteCore';
 import { TileRenderer } from '../engine/TileRenderer';
 import { EntityView } from '../engine/EntityView';
 import { PlayerView } from '../engine/PlayerView';
@@ -47,7 +47,9 @@ export class MainScene extends Phaser.Scene {
   create(): void {
     reportProgress(0.99, '生成世界…');
     this.audio = new AudioManager();
-    this.core = createCore();
+    // 服务端权威：本场景不再持有本地模拟，只持有"服务端状态的一份投影 + 意图出口"。
+    // 登录门由 RemoteCore 自己挂（它需要边收 worldFull 边推进度），场景层不管鉴权。
+    this.core = createRemoteCore();
     // 核心只说"去哪"，怎么走属于场景（相机/输入都在这里）
     this.core.onRequestMove = (worldX, worldY) => this.inputCtl?.walkTo(worldX, worldY);
 
@@ -245,6 +247,8 @@ export class MainScene extends Phaser.Scene {
     }
 
     this.playerView.update(view.state.player, intent.x !== 0 || intent.y !== 0, deltaMs);
+    // 服务端下发的 tile 差量要落到重绘队列，否则地形变了画面不动
+    for (const t of this.core.consumeDirtyTiles?.() ?? []) this.tiles.markDirty(t.tx, t.ty);
     this.tiles.update(this.cameras.main);
     this.entities.update(_time);
 

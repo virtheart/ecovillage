@@ -106,6 +106,11 @@ export interface GameCoreAPI {
   onRequestMove: ((worldX: number, worldY: number) => void) | null;
   /** 取走核心在 tick 内自行触发的动作反馈（点远处地块→走近→自动干活），每帧调用 */
   takeAutoOutcome(): WorkOutcome | null;
+  /**
+   * 取走"这一帧需要重绘"的格子。只有远端核心有：本地核心的 tile 变更是自己改的，
+   * 改完顺手就标了脏，不需要这条路。所以是可选方法，场景层用 ?. 调。
+   */
+  consumeDirtyTiles?(): { tx: number; ty: number }[];
   sell(itemId: string, count: number): WorkOutcome;
   sellAll(): WorkOutcome;
   craft(recipeId: string): WorkOutcome;

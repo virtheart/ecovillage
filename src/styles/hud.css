@@ -2382,3 +2382,370 @@ body {
   align-items: center;
   justify-content: center;
 }
+
+/* ==========================================================================
+   M1 网络层：登录闸门 + 连接状态徽标（src/ui/login.ts）
+   —— 纯新增，不改上面任何既有规则；按钮/字段/进度条全部复用上面的 .btn / .chip /
+      .meter / .toast 语言，只补 hud.css 里原本没有的两样：文本输入框与状态步骤。
+   移动优先：卡片宽度 min(92vw, 420px)，触控目标 ≥44px，输入框 16px（iOS 小于 16px
+   聚焦会放大整页），安全区按 sat/sab 走，独立模式下贴底（拇指热区）。
+   ========================================================================== */
+
+.login-gate {
+  width: min(92vw, 420px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 2px;
+  pointer-events: auto;
+  text-align: left;
+}
+
+/* 没有 #boot-splash 时（未来改了页面）自己铺一层，贴底让拇指够得着 */
+.login-gate--standalone {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  width: 100%;
+  padding: calc(20px + var(--sat)) max(16px, var(--sar)) calc(24px + var(--sab)) max(16px, var(--sal));
+  justify-content: flex-end;
+  align-items: center;
+  background: linear-gradient(180deg, rgba(12, 21, 17, 0.9) 0%, rgba(12, 21, 17, 0.98) 100%);
+  backdrop-filter: var(--blur);
+  -webkit-backdrop-filter: var(--blur);
+}
+
+.login-title {
+  font-size: clamp(19px, 5.4vw, 24px);
+  font-weight: 700;
+  letter-spacing: 1.4px;
+  color: var(--sand);
+}
+
+/* 服务器地址：出问题第一眼就该看见它在跟谁说话 */
+.login-server {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--ink-mute);
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;
+}
+
+.login-server__value {
+  letter-spacing: 0.2px;
+}
+
+.login-session {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--glass-3);
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+
+.login-session > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.login-status {
+  min-height: 18px;
+  font-size: 12.5px;
+  letter-spacing: 0.4px;
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.login-meter {
+  width: 100%;
+  height: 5px;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.login-tabs {
+  gap: 8px;
+}
+
+.login-tabs > .chip {
+  flex: 1 1 0;
+  justify-content: center;
+  min-height: 44px;
+}
+
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.login-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.login-field__k {
+  font-size: 11.5px;
+  letter-spacing: 0.6px;
+  color: var(--ink-mute);
+}
+
+/* hud.css 里原本没有文本输入样式：这里按同一套玻璃语言补一条，不复用按钮形状 */
+.login-input {
+  width: 100%;
+  min-height: 46px;
+  padding: 11px 14px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line-2);
+  background: var(--glass-3);
+  color: var(--ink);
+  /* 16px 是硬约束：iOS Safari 小于这个值会在聚焦时把整页放大 */
+  font-size: 16px;
+  font-family: inherit;
+  letter-spacing: 0.3px;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.login-input::placeholder {
+  color: rgba(142, 160, 140, 0.75);
+}
+
+.login-input:focus {
+  border-color: var(--moss-bright);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.login-input--bad {
+  border-color: var(--bad);
+}
+
+.login-error {
+  margin: 0;
+  min-height: 17px;
+  font-size: 12.5px;
+  line-height: 1.3;
+  color: var(--bad);
+}
+
+.login-submit {
+  min-height: 50px;
+  font-size: 15px;
+}
+
+/* 世界装载步骤：每一行都绑一条真实消息（worldFull / hud），没到就说没到 */
+.login-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--glass);
+  backdrop-filter: var(--blur);
+  -webkit-backdrop-filter: var(--blur);
+}
+
+.login-loading__head {
+  font-size: 12px;
+  letter-spacing: 0.8px;
+  color: var(--ink-mute);
+}
+
+.login-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.login-step {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--ink-mute);
+}
+
+.login-step__mark {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  align-self: center;
+  background: rgba(255, 255, 255, 0.18);
+  box-shadow: 0 0 0 1px var(--line) inset;
+}
+
+.login-step__label {
+  flex: 1 1 auto;
+}
+
+.login-step__detail {
+  font-size: 11.5px;
+  color: var(--ink-mute);
+  font-variant-numeric: tabular-nums;
+}
+
+.login-step.is-active {
+  color: var(--ink);
+}
+
+.login-step.is-active .login-step__mark {
+  background: var(--warn);
+  animation: login-step-pulse 1s ease-in-out infinite;
+}
+
+.login-step.is-done {
+  color: var(--ink-dim);
+}
+
+.login-step.is-done .login-step__mark {
+  background: var(--good);
+  box-shadow: none;
+}
+
+.login-step.is-fail,
+.login-step.is-fail .login-step__detail {
+  color: var(--bad);
+}
+
+.login-step.is-fail .login-step__mark {
+  background: var(--bad);
+  box-shadow: none;
+}
+
+@keyframes login-step-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.75;
+  }
+  50% {
+    transform: scale(1.28);
+    opacity: 1;
+  }
+}
+
+.login-retry {
+  display: none;
+}
+
+.login-retry.show {
+  display: flex;
+  gap: 8px;
+}
+
+/* -------------------------------------------------- 游戏内连接状态徽标 */
+
+.net-badge {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--sat) + var(--below-top) - 44px);
+  transform: translate(-50%, -8px);
+  display: none;
+  align-items: center;
+  gap: 7px;
+  max-width: min(86vw, 360px);
+  padding: 8px 12px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line-2);
+  background: var(--glass-2);
+  box-shadow: var(--shadow-sm);
+  backdrop-filter: var(--blur);
+  -webkit-backdrop-filter: var(--blur);
+  font-size: 12px;
+  letter-spacing: 0.3px;
+  color: var(--ink-dim);
+  pointer-events: auto;
+  opacity: 0;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.net-badge.show {
+  display: flex;
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.net-badge__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background: var(--warn);
+}
+
+.net-badge.is-offline .net-badge__dot,
+.net-badge.is-signedOut .net-badge__dot {
+  background: var(--bad);
+}
+
+.net-badge.is-reconnecting .net-badge__dot {
+  background: var(--warn);
+  animation: login-step-pulse 1.1s ease-in-out infinite;
+}
+
+.net-badge.is-online .net-badge__dot,
+.net-badge.is-laggy .net-badge__dot {
+  background: var(--info);
+}
+
+.net-badge__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.net-badge__action {
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line-2);
+  background: var(--glass-3);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.net-badge__action:active {
+  transform: scale(0.96);
+}
+
+/* 横屏 / 平板：登录卡片靠左下，避开中间的画布视野 */
+@media (min-width: 901px) and (orientation: landscape) {
+  .login-gate {
+    width: min(46vw, 460px);
+  }
+
+  .login-gate--standalone {
+    justify-content: flex-end;
+    align-items: flex-start;
+    padding-left: calc(48px + var(--sal));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-step.is-active .login-step__mark,
+  .net-badge.is-reconnecting .net-badge__dot {
+    animation: none;
+  }
+}
