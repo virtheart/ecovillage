@@ -216,6 +216,12 @@ export class MainScene extends Phaser.Scene {
       this.audio.setAmbient(this.core.view.season, this.core.view.isNight);
     });
 
+    // 系统层一直在往总线喊 Toast，但此前全项目没有订阅者：技能升级、新订单、
+    // 村民离村、缺水警告、晕倒提示全都发不出去。修在场景侧，因为只有这里同时握着 hud 与 bus。
+    bus.on(GameEvent.Toast, (raw) => {
+      const payload = raw as { message?: string; kind?: 'info' | 'good' | 'warn' | 'bad' };
+      if (payload?.message) this.hud?.toast(payload.message, payload.kind ?? 'info');
+    });
     bus.on(GameEvent.SeasonChanged, () => this.audio.playSfx('season'));
     bus.on(GameEvent.DayStarted, () => {
       this.audio.playSfx('day');
@@ -303,6 +309,7 @@ export class MainScene extends Phaser.Scene {
     this.audio?.destroy();
     this.hud?.destroy();
     bus.removeAllListeners(GameEvent.SeasonChanged);
+    bus.removeAllListeners(GameEvent.Toast);
     bus.removeAllListeners(GameEvent.DayStarted);
   }
 }
