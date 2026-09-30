@@ -105,7 +105,7 @@ export class RemoteWorldModel {
    * World 对象**不重建**：MainScene 在 boot 之后就把引用交给 TileRenderer 长期持有，
    * 换对象会让它一直画旧世界（newGame 之后尤其明显）。所以 seed 只记账，格子原地覆盖。
    */
-  applyWorldFull(seed: number, snapshot: SaveSnapshot): void {
+  applyWorldFull(seed: number, snapshot: SaveSnapshot, seq: number): void {
     this.seed = seed;
     this.world.load(snapshot.tiles);
     this.state.restore(snapshot);
@@ -113,7 +113,8 @@ export class RemoteWorldModel {
     this.state.clock = { ...this.state.clock, ...snapshot.clock };
     this.serverPx = this.state.player.px;
     this.serverPy = this.state.player.py;
-    this.lastSeq = -1;
+    // 这份副本对应的就是 worldFull 那一号：之后重连要靠它向服务端声明"我从这里往后给我补"
+    this.lastSeq = seq;
     this.synced = true;
     this.markAllDirty();
   }

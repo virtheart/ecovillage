@@ -26,6 +26,8 @@ let firstDay = 0;
 let gotOutcome = false;
 let gotAuto = false;
 let savedHudLastAt = 0;
+/** welcome 带回来的世界实例代号：续传测试要拿它构造"对得上"与"已过期"两种 hello */
+let lastEpoch = 0;
 
 function bytes(msg: unknown): number {
   return Buffer.byteLength(JSON.stringify(msg), 'utf8');
@@ -128,7 +130,10 @@ async function main(): Promise<void> {
     if (msg.t !== 'welcome' && msg.t !== 'worldFull') log(String(msg.t), msg);
     if (msg.t === 'outcome' && msg.op === 'auto') gotAuto = true;
     if (msg.t === 'outcome' && msg.op !== 'saveNow') gotOutcome = true;
-    if (msg.t === 'welcome') token = '';
+    if (msg.t === 'welcome') {
+      token = '';
+      lastEpoch = Number((msg as { epoch?: number }).epoch ?? 0);
+    }
   };
   ws.on('message', messagePump);
 
@@ -244,6 +249,59 @@ async function main(): Promise<void> {
         `→ 压缩省了 ${(100 - (100 * onWire.wire) / offWire.wire).toFixed(1)}%`
     );
   }
+
+  // ---- 断线续传：wifi 抖一下不该再付一次全量
+  // 场景要照玩家真实的样子来：先当几秒"在线的人"（把自己应用到的 seq 推上去），
+  // 再把连接掐掉、让世界继续跑一会儿，然后拿这份 seq 回来重连。
+  //   正向：worldId + epoch + seq 落在服务端重放窗口里 → 只回 resumed + 缺的那几包，不许再有 worldFull；
+  //   反向：epoch 换一个数字 → 必须退回全量。宁可多发 636 KB，
+  //         也不能让一份过期副本接在另一个世界实例上（那会表现成"我看到的东西按不下去"）。
+  const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  const myWorldId = String((welcome3.session as { worldId: string }).worldId);
+  const onlineBriefly = async (): Promise<number> => {
+    const w = await connect();
+    let seen = 0;
+    w.on('message', (raw: Buffer | string) => {
+      const m = JSON.parse(String(raw)) as { seq?: number };
+      if (typeof m.seq === 'number') seen = Math.max(seen, m.seq);
+    });
+    send(w, { t: 'hello', token });
+    const full = await waitFor(w, (m) => m.t === 'worldFull', 30_000);
+    seen = Math.max(seen, Number(full.seq ?? 0));
+    await sleep(4_000);
+    w.close();
+    // 断开的这段时间里世界照跑，这几秒正是重连要补的差量
+    await sleep(2_500);
+    return seen;
+  };
+
+  const heldSeq = await onlineBriefly();
+  const resumeTrial = async (epoch: number, seq: number): Promise<{ got: string; wire: number; to: number }> => {
+    const w = await connect();
+    const start2 = socketRead(w);
+    send(w, { t: 'hello', token, resume: { worldId: myWorldId, seq, epoch } });
+    const first = await waitFor(w, (m) => m.t === 'worldFull' || m.t === 'resumed', 30_000);
+    const wire = Math.max(0, socketRead(w) - start2);
+    w.close();
+    return { got: String(first.t), wire, to: Number((first as { to?: number }).to ?? 0) };
+  };
+
+  const resumed = await resumeTrial(lastEpoch, heldSeq);
+  const stale = await resumeTrial(lastEpoch + 1, heldSeq);
+  // 第三向：副本太旧（缺的那段已经被服务端挤出重放窗口）也必须退回全量。
+  // 这条不是保险起见——它证明"补不齐时宁可多发"是真的做到了，而不是只在注释里。
+  const tooOld = await resumeTrial(lastEpoch, Math.max(0, heldSeq - 200));
+  console.log(
+    `续传（手里 seq=${heldSeq}、epoch 对）：拿到 ${resumed.got}，链路 ${resumed.wire} B，补到 seq ${resumed.to}；` +
+      `epoch 过期：拿到 ${stale.got}，链路 ${stale.wire} B；副本太旧：拿到 ${tooOld.got}，链路 ${tooOld.wire} B`
+  );
+  let resumeFail = '';
+  if (resumed.got !== 'resumed') resumeFail = 'epoch/seq 都对却没续传（还是走了全量）';
+  if (resumed.wire > 30_000) resumeFail = `续传还是太重（${resumed.wire} B），没起到省全量的作用`;
+  if (stale.got !== 'worldFull') resumeFail = 'epoch 过期却没退回全量 —— 会让客户端拿旧副本接新世界';
+  if (tooOld.got !== 'worldFull') resumeFail = `副本缺了 ${heldSeq - Math.max(0, heldSeq - 200)} 号却仍被续传 —— 窗口对不上时应退全量`;
+  if (resumeFail) console.error('FAIL ' + resumeFail);
+  if (resumeFail) process.exit(1);
 
   console.log('=== 消息尺寸汇总（去重取每种第一条）===');
   const seen = new Set<string>();

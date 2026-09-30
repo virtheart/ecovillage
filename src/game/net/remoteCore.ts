@@ -117,6 +117,9 @@ export class RemoteCore implements GameCoreAPI, NetView {
   private pausedLocal = false;
   private lastSavedAt = 0;
   private worldReadyValue = false;
+
+  /** welcome 带回来的世界实例代号，重连时原样交回服务端 */
+  private epochValue = 0;
   private hudReadyValue = false;
 
   /** 服务端回来的结论排队，场景层每帧取一条（与本地核心 takeAutoOutcome 同一条通道） */
@@ -208,6 +211,7 @@ export class RemoteCore implements GameCoreAPI, NetView {
   /** 令牌被服务端拒绝 / 玩家主动退出：回到登录闸门 */
   signOut(): void {
     this.connection.forgetToken();
+    this.connection.revokeResume();
     this.connection.signedOut('manual_signout');
     this.sessionValue = null;
     this.worldReadyValue = false;
@@ -644,6 +648,9 @@ export class RemoteCore implements GameCoreAPI, NetView {
           user: msg.session.user,
           worldId: msg.session.worldId
         };
+        // epoch 是服务端这份世界实例的代号，只有 welcome 里给一次；
+        // 重连时原样带回去，对不上就说明世界实例换过（重启/重装载），必须走全量。
+        this.epochValue = msg.epoch;
         // 令牌只在这条消息里出现过一次：存不下来，下次刷新就只能回登录页重输密码。
         const issued = msg.session.token;
         if (typeof issued === 'string' && issued.length > 0) this.connection.saveToken(issued);
@@ -656,7 +663,16 @@ export class RemoteCore implements GameCoreAPI, NetView {
         break;
       case 'worldFull':
         this.clearWorldTimer();
-        this.applyWorldFull(msg.seed, msg.snapshot);
+        this.applyWorldFull(msg.seed, msg.snapshot, msg.seq);
+        break;
+      case 'resumed':
+        // 服务端认了这份副本，只补发缺的差量：不会有 worldFull，所以世界就绪状态要自己续上
+        this.clearWorldTimer();
+        this.worldReadyValue = true;
+        if (this.hudReadyValue) this.gate?.setStage('ready');
+        this.bootResolve?.('loaded');
+        this.bootResolve = null;
+        this.badge?.update(this);
         break;
       case 'worldDiff':
         this.model.applyWorldDiff(msg.seq, msg.tiles);
@@ -696,9 +712,11 @@ export class RemoteCore implements GameCoreAPI, NetView {
     }
   }
 
-  private applyWorldFull(seed: number, snapshot: SaveSnapshot): void {
-    this.model.applyWorldFull(seed, snapshot);
+  private applyWorldFull(seed: number, snapshot: SaveSnapshot, seq: number): void {
+    this.model.applyWorldFull(seed, snapshot, seq);
     this.worldReadyValue = true;
+    // 到这里手上这份才是完整的：允许下一次重连只补差量
+    this.connection.allowResume(this.sessionValue?.worldId ?? '', this.epochValue, () => this.model.lastSeq);
     this.lastSavedAt = snapshot.savedAt;
     this.gate?.setWorldLoaded(measureSnapshotBytes(snapshot), this.model.world.width, this.model.world.height);
     if (this.hudReadyValue) this.gate?.setStage('ready');

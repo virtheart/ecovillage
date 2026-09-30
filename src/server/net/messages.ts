@@ -113,6 +113,20 @@ const MSG_TYPES = new Set<string>([
   'ping'
 ]);
 
+/**
+ * `resume` 只在这里做形状校验；"这份副本还作数吗"由服务端按 worldId + epoch + 重放窗口判定。
+ * 形状不对就当作没带 —— 重连退化成全量是可接受的代价，
+ * 反过来（拿一份过期副本去接一个新的世界实例）才是不能接受的那种错。
+ */
+function readResume(value: unknown): { worldId: string; seq: number; epoch: number } | null {
+  if (!value || typeof value !== 'object') return null;
+  const record = value as Record<string, unknown>;
+  if (!isIdString(record.worldId)) return null;
+  if (!Number.isInteger(record.seq) || (record.seq as number) < 0) return null;
+  if (!Number.isInteger(record.epoch) || (record.epoch as number) < 0) return null;
+  return { worldId: record.worldId, seq: record.seq as number, epoch: record.epoch as number };
+}
+
 export type Validated =
   | { readonly ok: true; readonly msg: ClientMsg }
   | { readonly ok: false; readonly reason: string };
@@ -165,7 +179,8 @@ export function validateMessage(value: unknown): Validated {
     case 'hello': {
       const token = record.token;
       if (token !== null && !isIdString(token)) return reject('token 形状不对');
-      return accept({ t: 'hello', token: token ?? null });
+      const resume = readResume(record.resume);
+      return accept(resume ? { t: 'hello', token: token ?? null, resume } : { t: 'hello', token: token ?? null });
     }
     case 'register':
     case 'login': {

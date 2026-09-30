@@ -190,6 +190,13 @@ export class Connection {
   private destroyed = false;
   /** 收到过 welcome 才允许发玩法消息 */
   private authenticated = false;
+
+  /**
+   * 断线重连时想续上的那份副本（worldId + epoch + 目前应用到第几号差量）。
+   * 由 RemoteCore 在"世界真的落地了"之后才交出来：没落地就宣称能续，
+   * 服务端会只补差量，而客户端连 tile 底图都还没有 —— 那比多下一次全量糟得多。
+   */
+  private resumeClaim: { worldId: string; epoch: number; seqOf: () => number } | null = null;
   /** EMA 后的 RTT，界面显示的就是这个数 */
   private latencyMs = 0;
 
@@ -274,6 +281,16 @@ export class Connection {
   }
 
   /** 服务端记下的会话令牌：登录成功时由 remoteCore 写入 */
+  /** 副本已经完整落地，之后重连可以只补差量（省掉一次 636 KB 级别的 worldFull） */
+  allowResume(worldId: string, epoch: number, seqOf: () => number): void {
+    this.resumeClaim = { worldId, epoch, seqOf };
+  }
+
+  /** 副本不再作数（退出账号 / 被请出去 / 主动重开），收回续传声明 */
+  revokeResume(): void {
+    this.resumeClaim = null;
+  }
+
   saveToken(token: string): void {
     this.token.write(token);
   }
@@ -341,7 +358,11 @@ export class Connection {
     socket.onopen = (): void => {
       // TCP/WS 打开 ≠ 可玩：还服务端得认令牌、推世界。这一段时间保持 connecting。
       this.outstandingPingAt = 0;
-      this.write({ t: 'hello', token: this.token.read() });
+      const claim = this.resumeClaim;
+      const hello: ClientMsg = claim
+        ? { t: 'hello', token: this.token.read(), resume: { worldId: claim.worldId, epoch: claim.epoch, seq: claim.seqOf() } }
+        : { t: 'hello', token: this.token.read() };
+      this.write(hello);
       this.openHook?.();
     };
     socket.onmessage = (event): void => this.receive(event.data);

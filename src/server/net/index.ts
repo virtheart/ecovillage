@@ -353,7 +353,7 @@ async function handleAuthMessage(state: ConnectionState, msg: ClientMsg, deps: H
       sendAuthError(state, 'nope', '会话无效或已过期');
       return;
     }
-    await enterWorld(state, identity, worlds, log);
+    await enterWorld(state, identity, worlds, log, msg.resume ?? null);
     return;
   }
 
@@ -384,12 +384,13 @@ async function handleAuthMessage(state: ConnectionState, msg: ClientMsg, deps: H
   }
 }
 
-/** 装载世界 + 挂连接 + 握手（welcome / worldFull） */
+/** 装载世界 + 挂连接 + 握手（welcome 之后要么 worldFull，要么 resumed + 补差量） */
 async function enterWorld(
   state: ConnectionState,
   identity: SessionIdentity,
   worlds: WorldHost,
-  log: (message: string) => void
+  log: (message: string) => void,
+  resume: { worldId: string; seq: number; epoch: number } | null = null
 ): Promise<void> {
   let host: HostedWorld;
   try {
@@ -411,7 +412,7 @@ async function enterWorld(
   // 令牌先落到连接上，再由 greet 原样回进 welcome：客户端只有拿到它才存得下会话，
   // 下次刷新才能凭 hello 自动回到村庄。
   state.link.sessionToken = identity.token;
-  const greeted = await host.greet(state.link);
+  const greeted = await host.greet(state.link, resume);
   if (!greeted) state.authed = false;
 }
 

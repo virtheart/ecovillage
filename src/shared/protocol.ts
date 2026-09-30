@@ -53,8 +53,16 @@ export type OpName =
   | 'newGame';
 
 export type ClientMsg =
-  /** 首条消息：带 token 表示断线重连，不带则停在登录界面 */
-  | { t: 'hello'; token: string | null }
+  /**
+   * 首条消息：带 token 表示断线重连，不带则停在登录界面。
+   *
+   * `resume` 是客户端手里那份世界的"版本号"：同一个 worldId + 已经应用到的 seq +
+   * 服务端的 epoch（每次装载世界重新生成）。三个都对得上才敢只补差量。
+   * 服务端若还持有同一个实例、且这个 seq 落在它的重放窗口内，就只补发缺的那几包差量，
+   * 不再重发 worldFull（实测一次全量走网线 636 KB：手机上 wifi 抖一下就付一次，太贵）。
+   * 对不上就照旧走全量——宁可多发，也不能让客户端拿旧副本接新实例。
+   */
+  | { t: 'hello'; token: string | null; resume?: { worldId: WorldId; seq: number; epoch: number } | null }
   | { t: 'register'; user: string; pass: string }
   | { t: 'login'; user: string; pass: string }
   /** 移动意图（按住摇杆时每帧发，服务端自己节流） */
@@ -81,13 +89,19 @@ export type ServerMsg =
    * session.token 必须回给客户端：它只在这条 WS 消息里第一次拿到服务端签发的会话令牌，
    * 拿不到就存不进 TokenStore，"刷新页面自动回到村庄"根本不成立（hello 重连无从发起）。
    */
-  | { t: 'welcome'; session: { userId: UserId; user: string; worldId: WorldId; token: string } }
+  | { t: 'welcome'; session: { userId: UserId; user: string; worldId: WorldId; token: string }; epoch: number }
   | { t: 'authError'; code: AuthCode; message: string }
   /**
    * 世界全量：只在连接/重连时发一次。复用 SaveSnapshot —— 客户端早有完整的读档应用路径
    * （applySnapshot），不必再造一套渲染模型。代价是这一份有 855 KB，所以稳态一律走差量。
    */
   | { t: 'worldFull'; seq: number; seed: number; snapshot: SaveSnapshot }
+  /**
+   * "你那份还作数"：紧随其后的若干包是客户端缺的差量，不会再有 worldFull。
+   * from/to 是重放窗口的 seq 边界，客户端据此判断自己有没有漏掉中间段。
+   * 收到它就该把加载界面关掉、把 worldReady 保持住；没收到就是走了全量。
+   */
+  | { t: 'resumed'; from: number; to: number }
   /** 静态世界差量：只有真的变过的 tile */
   | { t: 'worldDiff'; seq: number; tiles: TilePatch[] }
   /** 动态状态差量（实体、玩家、需求、电网、水、生态） */

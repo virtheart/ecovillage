@@ -70,6 +70,18 @@ const MAX_LINKS_PER_WORLD = 1;
 /** 重开一局的二次确认窗口：协议里 newGame 没有 confirm 字段，服务端自己加一道保险 */
 const RESTART_ARM_MS = 10_000;
 /** 最后一条连接断开后的空转宽限：世界继续跑这么久，然后冻结（刷新页面不该被当成下线） */
+/**
+ * 重连不重发全量：把最近的 stateDiff / worldDiff 留在一个小环形窗口里，
+ * 客户端报上"我手上的 worldId + seq + epoch"对得上就只补它缺的那几包。
+ * 实测一份 worldFull 走网线 636 KB（裸 1.7 MB，deflate 省 63.1%），
+ * 手机上 wifi 抖一下就付一次，太贵；而稳态差量实测只有 2～3 KB。
+ */
+const RESUME_WINDOW_PACKETS = 240;
+/** 窗口按包数和字节数双重裁剪：大面积翻土那种 tile 突发不能把内存吃掉 */
+const RESUME_WINDOW_BYTES = 512_000;
+/** 进程级随机基准：服务端重启后 epoch 必然不同，客户端那份旧副本就不会被误接 */
+const PROCESS_EPOCH_BASE = Math.floor(Math.random() * 1_000_000_000);
+
 const IDLE_GRACE_MS = 20_000;
 
 export interface ClientLink {
@@ -174,6 +186,16 @@ export class HostedWorld {
   /** 上面那个标记的具体原因（版本策略拒绝 / payload 损坏），只给日志用 */
   private unreadableReason: string | null = null;
 
+  /**
+   * 这份世界实例的代号。核心被重装载（重开一局 / 从库里重建）时 +1 并清空重放窗口，
+   * 于是任何"我手上还有 seq=N"的声明都会对不上 —— 宁可重发全量，
+   * 也不能让一份过期副本接在一个新世界上（那会表现为"我看到的东西按不下去"）。
+   */
+  private epoch = PROCESS_EPOCH_BASE;
+
+  private readonly recent: { seq: number; bytes: number; msg: ServerMsg }[] = [];
+  private recentBytes = 0;
+
   private constructor(
     private readonly deps: HostDeps,
     private readonly identity: HostIdentity,
@@ -255,8 +277,10 @@ export class HostedWorld {
   // 连接
   // -------------------------------------------------------------------------
 
-  /** 握手：welcome + worldFull。返回 false 表示这条连接不该继续（已发 bye） */
-  async greet(link: ClientLink): Promise<boolean> {
+  /**
+   * 握手：welcome →（能续上就 resumed + 补差量，否则 worldFull）。返回 false 表示这条连接不该继续。
+   */
+  async greet(link: ClientLink, resume?: { worldId: string; seq: number; epoch: number } | null): Promise<boolean> {
     this.ready = false;
     if (this.payloadUnreadable) {
       link.send({ t: 'bye', reason: BYE_UNREADABLE });
@@ -270,8 +294,21 @@ export class HostedWorld {
         user: this.identity.user,
         worldId: this.worldId,
         token: link.sessionToken
-      }
+      },
+      epoch: this.epoch
     });
+    if (resume && this.canResume(resume)) {
+      const missed = this.recent.filter((p) => p.seq > resume.seq);
+      const to = missed.length > 0 ? missed[missed.length - 1]!.seq : resume.seq;
+      link.send({ t: 'resumed', from: resume.seq, to });
+      for (const packet of missed) link.send(packet.msg);
+      this.ready = true;
+      this.deps.log(
+        `连接 ${link.id} 续上世界 ${this.worldId}（seq ${resume.seq}→${to}，补 ${missed.length} 包差量，` +
+          `没有重发 worldFull）`
+      );
+      return true;
+    }
     const full = await this.buildFullSnapshot();
     if (!full) {
       this.degradeNow('无法生成全量世界状态');
@@ -291,6 +328,40 @@ export class HostedWorld {
     this.lastWorldDiffAt = now;
     this.ready = true;
     return true;
+  }
+
+  /**
+   * 这份客户端副本还作数吗：worldId、epoch 都要对上，且缺的那段还在重放窗口里。
+   * 任何一条不满足都退化成全量 —— 多发一次 636 KB 是可接受的代价，
+   * 让客户端拿过期世界接新世界是不可接受的。
+   */
+  private canResume(resume: { worldId: string; seq: number; epoch: number }): boolean {
+    if (resume.worldId !== this.worldId) return false;
+    if (resume.epoch !== this.epoch) return false;
+    // 一条都没缺（比如同一进程立刻重发 hello）：直接续
+    if (resume.seq >= this.seq) return true;
+    const oldest = this.recent[0];
+    return !!oldest && oldest.seq <= resume.seq + 1;
+  }
+
+  /** 只记会改客户端世界里那份模型的两类包；hud/clock 一秒内会再来一份，不值得占窗口 */
+  private remember(msg: ServerMsg): void {
+    if (msg.t !== 'stateDiff' && msg.t !== 'worldDiff') return;
+    const bytes = JSON.stringify(msg).length;
+    this.recent.push({ seq: msg.seq, bytes, msg });
+    this.recentBytes += bytes;
+    while (this.recent.length > RESUME_WINDOW_PACKETS || this.recentBytes > RESUME_WINDOW_BYTES) {
+      const dropped = this.recent.shift();
+      if (!dropped) break;
+      this.recentBytes -= dropped.bytes;
+    }
+  }
+
+  /** 重装载世界后旧副本一律作废 */
+  private invalidateResume(): void {
+    this.epoch += 1;
+    this.recent.length = 0;
+    this.recentBytes = 0;
   }
 
   attach(link: ClientLink): { ok: boolean; reason?: string } {
@@ -466,6 +537,8 @@ export class HostedWorld {
   /** 换掉 core 实例（只用于重开一局）；EventBus 的限制见文件头 */
   private async rebuildCore(): Promise<void> {
     const previous = this.core;
+    // 世界里层换了一份，任何"我手上还有 seq=N"的声明都不再作数
+    this.invalidateResume();
     this.core = createCore(this.buildEnv());
     this.bindCore();
     if (this.deps.isLastHostedWorld()) {
@@ -857,6 +930,7 @@ export class HostedWorld {
   }
 
   private broadcast(message: ServerMsg): void {
+    this.remember(message);
     for (const link of [...this.links]) link.send(message);
   }
 }
