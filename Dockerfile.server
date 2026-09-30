@@ -1,0 +1,26 @@
+# syntax=docker/dockerfile:1
+# 生态村服务端镜像：跑同一份模拟，但跑在 Node 里而不是浏览器里。
+#
+# 为什么单独一个 Dockerfile 而不是往 nginx 那个里塞一层：前端产物是静态文件，
+# 服务端要的是 node 运行时 + 只有它需要的 pg/ws，两者的依赖与缓存层完全不同，
+# 混在一起会让每次改 UI 都重装一遍服务端依赖。
+FROM node:22-alpine AS runtime
+WORKDIR /app
+
+RUN npm install --global pnpm@12
+
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+# 服务端只用 pg 与 ws；--prod 之外phaser 仍在 dependencies 里，装上但不进这个镜像的入口
+RUN pnpm install --frozen-lockfile
+
+COPY tsconfig.json ./
+COPY src ./src
+
+# 9060：只给容器内网与 nginx 反代用，不直接暴露到局域网（6001 才是对外入口）
+ENV PORT=9060
+EXPOSE 9060
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD wget --quiet --output-document=/dev/null --tries=1 http://127.0.0.1:9060/healthz || exit 1
+
+CMD ["npx", "tsx", "src/server/net/index.ts"]

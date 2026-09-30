@@ -27,6 +27,53 @@ services:
     networks:
       - ecovillage
 
+  # ------------------------------------------------------------------ 服务端
+  # M1 起游戏必须有服务端才能进（老板明确"必须在线多人，不做本地单机兜底"），
+  # 所以这里没有"跳过 api 只起静态站"的开关。
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.server
+    image: ecovillage-api:latest
+    container_name: ecovillage-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: '9060'
+      # 口令只从宿主 .env 注入（§44 同一条红线：不进源码、不进前端包、不进 git）
+      DATABASE_URL: postgres://ecovillage:${POSTGRES_PASSWORD}@db:5432/ecovillage
+    networks:
+      - ecovillage
+
+  # ---------------------------------------------------------------- 数据库
+  db:
+    image: postgres:16-alpine
+    container_name: ecovillage-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ecovillage
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ecovillage
+    # 默认不发布到宿主端口：只有 api 走内网访问它。
+    # 需要宿主直连调试时再临时加 ports: '55432:5432'，别写进版本库。
+    volumes:
+      - ecovillage-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ecovillage -d ecovillage']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - ecovillage
+
+volumes:
+  # 存档落库后，世界数据只活在这里；删卷 = 所有账号的世界没了（故意的，不写迁移兜底）
+  ecovillage-pgdata:
+
 networks:
   ecovillage:
     name: ecovillage
