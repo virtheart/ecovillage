@@ -644,9 +644,8 @@ export class RemoteCore implements GameCoreAPI, NetView {
           user: msg.session.user,
           worldId: msg.session.worldId
         };
-        // ⚠️ 协议缺项：welcome.session 里没有"发令牌"的字段（交付说明已请求补 token）。
-        // 服务端补上后这里就存下来用于断线续档；没有它，重连会退回登录页多输一次密码。
-        const issued = (msg.session as { token?: string }).token;
+        // 令牌只在这条消息里出现过一次：存不下来，下次刷新就只能回登录页重输密码。
+        const issued = msg.session.token;
         if (typeof issued === 'string' && issued.length > 0) this.connection.saveToken(issued);
         this.gate?.setStage('world');
         this.badge?.update(this);

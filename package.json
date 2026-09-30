@@ -12,7 +12,10 @@
     "docker:dev": "docker compose -f docker-compose.dev.yml up --build",
     "docker:build": "docker compose build",
     "docker:prod": "docker compose up -d",
-    "assets:generate": "tsx scripts/generate-assets.ts"
+    "assets:generate": "tsx scripts/generate-assets.ts",
+    "net:e2e": "tsx scripts/net-e2e.ts",
+    "net:gameplay": "tsx scripts/net-gameplay.ts",
+    "server": "tsx src/server/net/index.ts"
   },
   "dependencies": {
     "pg": "^8.23.0",

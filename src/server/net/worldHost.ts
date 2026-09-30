@@ -76,6 +76,12 @@ export interface ClientLink {
   readonly id: string;
   /** 还能不能发（用来识别"刷新页面留下的僵尸连接"） */
   readonly isOpen: boolean;
+  /**
+   * 这条连接当前使用的会话令牌，鉴权通过后由 index 写入。
+   * 挂在连接上而不是挂在世界上：M2 时同一个世界有多条连接，各有各的令牌，
+   * 而 welcome 是按连接发的。
+   */
+  sessionToken: string;
   send(message: ServerMsg): void;
   close(reason: string): void;
 }
@@ -253,7 +259,12 @@ export class HostedWorld {
     }
     link.send({
       t: 'welcome',
-      session: { userId: this.identity.userId, user: this.identity.user, worldId: this.worldId }
+      session: {
+        userId: this.identity.userId,
+        user: this.identity.user,
+        worldId: this.worldId,
+        token: link.sessionToken
+      }
     });
     const full = await this.buildFullSnapshot();
     if (!full) {

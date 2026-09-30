@@ -177,6 +177,8 @@ function createConnection(socket: WebSocket, log: (message: string) => void): Co
   const id = randomBytes(6).toString('hex');
   const link: ClientLink = {
     id,
+    // 鉴权通过前没有令牌；enterWorld 里写入后，welcome 才带得出去
+    sessionToken: '',
     get isOpen() {
       return socket.readyState === WebSocket.OPEN;
     },
@@ -355,7 +357,7 @@ async function handleAuthMessage(state: ConnectionState, msg: ClientMsg, deps: H
     }
     // 注册成功后直接进世界：协议里没有单独的"注册完成"消息，
     // 让 register 等价于"注册并登录"比让客户端再猜一轮要好
-    await enterWorld(state, { userId: registered.userId, user: registered.user }, worlds, log);
+    await enterWorld(state, { userId: registered.userId, user: registered.user, token }, worlds, log);
     return;
   }
 
@@ -365,7 +367,7 @@ async function handleAuthMessage(state: ConnectionState, msg: ClientMsg, deps: H
       sendAuthError(state, result.code, result.message);
       return;
     }
-    await enterWorld(state, { userId: result.userId, user: result.user }, worlds, log);
+    await enterWorld(state, { userId: result.userId, user: result.user, token: result.token }, worlds, log);
   }
 }
 
@@ -393,6 +395,9 @@ async function enterWorld(
   state.host = host;
   state.authed = true;
   log(`连接 ${state.id} 进入世界 ${host.worldId}（账号 ${identity.user}）`);
+  // 令牌先落到连接上，再由 greet 原样回进 welcome：客户端只有拿到它才存得下会话，
+  // 下次刷新才能凭 hello 自动回到村庄。
+  state.link.sessionToken = identity.token;
   const greeted = await host.greet(state.link);
   if (!greeted) state.authed = false;
 }

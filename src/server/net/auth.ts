@@ -82,6 +82,8 @@ export type RegisterResult =
 export interface SessionIdentity {
   readonly userId: string;
   readonly user: string;
+  /** 这条连接正在用的会话令牌；welcome 要原样回给客户端，它才存得下来 */
+  readonly token: string;
 }
 
 /** 统一的用户输入校验：注册与登录用同一段，错误文案也一致，免得从措辞猜出账号是否存在 */
@@ -215,7 +217,7 @@ export class AuthSystem {
         [token]
       );
       const row = rows[0];
-      return row ? { userId: row.user_id, user: row.user } : null;
+      return row ? { userId: row.user_id, user: row.user, token } : null;
     } catch (error) {
       this.log(`会话查询失败：${describeError(error)}`);
       return null;

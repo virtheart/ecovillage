@@ -1,7 +1,17 @@
-/* 临时 E2E 探针（跑完就删）：注册→登录→worldFull→tap→outcome→差量→存档→重连 */
+/**
+ * M1 服务端权威链路 E2E 探针（常驻回归，不是临时脚本）。
+ * 覆盖：注册→登录→worldFull→点击→outcome→差量与 hud 频率→存档落盘→
+ *       断线后只凭 welcome 给的 token 走 hello 自动回村。
+ *
+ * 用法：
+ *   docker run -d --name eco-m1-pg -e POSTGRES_PASSWORD=devpw -e POSTGRES_DB=ecovillage -p 55432:5432 postgres:16-alpine
+ *   DATABASE_URL=postgres://postgres:devpw@127.0.0.1:55432/ecovillage PORT=6010 npx tsx src/server/net/index.ts
+ *   npx tsx scripts/net-e2e.ts                        # 默认打 6010
+ * 环境变量：ECO_WS_URL 覆盖地址，ECO_KEEP_DB=1 保留数据库容器不清理。
+ */
 import WebSocket from 'ws';
 
-const URL = 'ws://127.0.0.1:6010/ws';
+const URL = process.env.ECO_WS_URL ?? 'ws://127.0.0.1:6010/ws';
 const USER = `probe_${(Date.now() % 100000).toString(36)}`;
 const PASS = 'probe-password-1';
 const TILE = 32;
@@ -186,15 +196,17 @@ async function main(): Promise<void> {
   console.log(`重连(login)：seed 一致=${Number(full2.seed) === firstSeed} day ${firstDay} -> ${snap2.clock.day} worldFull ${bytes(full2)}B welcome=${JSON.stringify(welcome2.session)}`);
   ws2.close();
 
-  // 用 hello+token 走一遍（token 从数据库里取，因为 M1 的 welcome 不带 token）
-  const { Pool } = await import('pg');
-  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-  const sessionRow = await pool.query<{ id: string }>('SELECT id FROM sessions ORDER BY created_at DESC LIMIT 1');
-  const worldRow = await pool.query<{ seed: string; bytes: number }>('SELECT seed, octet_length(save_payload) AS bytes FROM worlds');
-  const userRow = await pool.query<{ pass_hash_prefix: string }>('SELECT substr(pass_hash, 1, 20) AS pass_hash_prefix FROM users');
-  token = sessionRow.rows[0]?.id ?? '';
-  console.log('库里：', JSON.stringify(worldRow.rows), 'pass_hash 前缀(只取 20 字符，够看出格式)=', JSON.stringify(userRow.rows));
-  await pool.end();
+  // 断言 welcome 真的把令牌发下来了：这是"刷新页面自动回村"唯一的前提
+  token = (welcome2.session as { token?: string }).token ?? '';
+  console.log(`welcome 带回 token：${token.length > 20 ? '是（' + token.length + ' 字符）' : '否 —— 会话无法续期'}`);
+  const worldRow = await (async () => {
+    const { Pool } = await import('pg');
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+    const r = await pool.query<{ seed: string; bytes: number }>('SELECT seed, octet_length(save_payload) AS bytes FROM worlds');
+    await pool.end();
+    return r.rows;
+  })();
+  console.log('库里世界记录：', JSON.stringify(worldRow));
 
   const ws3 = await connect();
   send(ws3, { t: 'hello', token });

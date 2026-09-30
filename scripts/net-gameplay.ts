@@ -1,7 +1,11 @@
-/* 临时探针 4（跑完就删）：商店买入 → 翻土 → 播种，全链路走消息 */
+/**
+ * M1 玩法链路探针（常驻回归）：买入 → 翻土 → 播种，全部只经服务端消息完成。
+ * 传输通了不代表玩法通了——这条盯的是"服务端真的在替玩家做决定"。
+ * 用法同 net-e2e.ts：先起 Postgres 与服务端，再 npx tsx scripts/net-gameplay.ts
+ */
 import WebSocket from 'ws';
 
-const URL = 'ws://127.0.0.1:6010/ws';
+const URL = process.env.ECO_WS_URL ?? 'ws://127.0.0.1:6010/ws';
 const TILE = 32;
 const outcomes: string[] = [];
 const golds: number[] = [];

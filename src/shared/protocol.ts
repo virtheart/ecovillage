@@ -77,7 +77,11 @@ export type ClientMsg =
 // ---------------------------------------------------------------------------
 
 export type ServerMsg =
-  | { t: 'welcome'; session: { userId: UserId; user: string; worldId: WorldId } }
+  /**
+   * session.token 必须回给客户端：它只在这条 WS 消息里第一次拿到服务端签发的会话令牌，
+   * 拿不到就存不进 TokenStore，"刷新页面自动回到村庄"根本不成立（hello 重连无从发起）。
+   */
+  | { t: 'welcome'; session: { userId: UserId; user: string; worldId: WorldId; token: string } }
   | { t: 'authError'; code: AuthCode; message: string }
   /**
    * 世界全量：只在连接/重连时发一次。复用 SaveSnapshot —— 客户端早有完整的读档应用路径
