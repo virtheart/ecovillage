@@ -18,6 +18,7 @@ import {
   ECO_GRADE_THRESHOLDS,
   ECO_WEIGHTS,
   SAVE_DB_NAME,
+  SAVE_MIN_MIGRATABLE_VERSION,
   SAVE_SLOT_AUTO,
   SAVE_STORE,
   SAVE_VERSION
@@ -350,25 +351,66 @@ function parseHeader(payload: string): SaveMeta | null {
   }
 }
 
-async function decodeSnapshot(payload: string): Promise<SaveSnapshot | null> {
+/**
+ * 存档版本策略（M1 验收第 4 条）。"读不出来"分成五种，后果完全不同，
+ * 一律当成"没有存档"就是丢档本身：
+ *  - `future`：这份档由更新的构建写出。旧构建盖它 = 不可逆丢档，必须拒绝并冻写盘。
+ *  - `too_old`：低于 {@link SAVE_MIN_MIGRATABLE_VERSION}，结构差异已不可考，猜字段是慢性丢档。
+ *  - `no_migration`：版本在支持范围内，但这一级没人补迁移步骤 —— 提示开发者，而不是玩家。
+ *  - `corrupt`：payload 不是我们的格式 / 解压失败 / 必填字段缺。
+ *  - `empty`：槽位本来就没东西，开新荒地是唯一正确行为。
+ */
+export type SaveRejectReason = 'future' | 'too_old' | 'no_migration' | 'corrupt' | 'empty';
+
+export type DecodeResult =
+  | { ok: true; snapshot: SaveSnapshot; migratedFrom: number | null }
+  | { ok: false; reason: SaveRejectReason; version: number | null };
+
+/**
+ * 逐级迁移表：一条 = 把 `from` 版补成 `from + 1` 版，只补那一版新增的字段。
+ *
+ * 为什么做成显式表，而不是在读档路径上到处 `?? 默认值`：后者会让旧档"看起来加载成功"，
+ * 但玩家的建筑/动物/地块是按默认值凭空出现或消失的，出事时没人说得清是哪一级吃掉的。
+ * 当前 MIN=SAVE_VERSION=3，表里必然没有条目；以后加了字段就把旧版本号填进 MIN，
+ * 并在这里补一条（docs/multiplayer.md §7 记着这次变更）。
+ */
+const MIGRATIONS: ReadonlyArray<{ from: number; apply: (raw: Record<string, unknown>) => void }> = [];
+
+/** 版本策略的唯一判定口：解码路径走它，回归探针也走它（docs/multiplayer.md §4 M1 第 4 条） */
+export function applyVersionPolicy(snapshot: SaveSnapshot): DecodeResult {
+  const from = snapshot.version;
+  if (from > SAVE_VERSION) return { ok: false, reason: 'future', version: from };
+  if (from < SAVE_MIN_MIGRATABLE_VERSION) return { ok: false, reason: 'too_old', version: from };
+  const raw = snapshot as unknown as Record<string, unknown>;
+  let version = from;
+  while (version < SAVE_VERSION) {
+    const step = MIGRATIONS.find((m) => m.from === version);
+    if (!step) return { ok: false, reason: 'no_migration', version };
+    step.apply(raw);
+    version += 1;
+    raw.version = version;
+  }
+  return { ok: true, snapshot, migratedFrom: version === from ? null : from };
+}
+
+async function decodePayload(payload: string): Promise<DecodeResult> {
+  const corrupt: DecodeResult = { ok: false, reason: 'corrupt', version: null };
   const parts = payload.split(SEP);
-  if (parts.length < 4 || parts[0] !== PAYLOAD_MAGIC) return null;
+  if (parts.length < 4 || parts[0] !== PAYLOAD_MAGIC) return corrupt;
   const enc = parts[2];
   const body = parts.slice(3).join(SEP);
   let json: string | null = null;
   if (enc === ENC_GZIP) {
     const bytes = bytesFromBase64(body);
-    if (!bytes) return null;
+    if (!bytes) return corrupt;
     json = await gunzipToString(bytes);
   } else if (enc === ENC_RAW) {
     json = body;
   }
-  if (json === null) return null;
+  if (json === null) return corrupt;
   const parsed = JSON.parse(json) as unknown;
-  if (!isSnapshot(parsed)) return null;
-  // 版本不符：返回 null，让上层开新档（§39 不做自动迁移，迁移策略由 lead 决定）
-  if (parsed.version !== SAVE_VERSION) return null;
-  return parsed;
+  if (!isSnapshot(parsed)) return corrupt;
+  return applyVersionPolicy(parsed);
 }
 
 const REQUIRED_ARRAY_FIELDS = [
@@ -625,15 +667,21 @@ export async function saveGame(
   }
 }
 
-/** 读档；版本不符 / 数据损坏 / 后端异常一律返回 null，绝不抛 */
+/** 读档；被拒绝一律返回 null。想知道是哪一种拒绝（服务端要据此冻写盘）用 {@link loadGameDetailed} */
 export async function loadGame(slot: SaveSlot, store?: SaveStore): Promise<SaveSnapshot | null> {
+  const result = await loadGameDetailed(slot, store);
+  return result.ok ? result.snapshot : null;
+}
+
+/** 读档并说清"为什么没读到"：empty 可以开新档，其余四种都必须保住原有 payload */
+export async function loadGameDetailed(slot: SaveSlot, store?: SaveStore): Promise<DecodeResult> {
   try {
     const target = store ?? chooseStore();
     const payload = await target.get(slot);
-    if (!payload) return null;
-    return await decodeSnapshot(payload);
+    if (!payload) return { ok: false, reason: 'empty', version: null };
+    return await decodePayload(payload);
   } catch {
-    return null;
+    return { ok: false, reason: 'corrupt', version: null };
   }
 }
 

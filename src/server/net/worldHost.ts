@@ -171,6 +171,9 @@ export class HostedWorld {
    */
   private payloadUnreadable = false;
 
+  /** 上面那个标记的具体原因（版本策略拒绝 / payload 损坏），只给日志用 */
+  private unreadableReason: string | null = null;
+
   private constructor(
     private readonly deps: HostDeps,
     private readonly identity: HostIdentity,
@@ -218,12 +221,14 @@ export class HostedWorld {
     const host = new HostedWorld(deps, identity, row.id, row.seed);
     const mode = await host.core.boot();
     host.primeDiffer();
-    if (row.hasSave && mode === 'new') {
-      // 有档却读不出来：冻结写盘，只把情况如实告诉连接方
+    if (row.hasSave && mode === 'new' && !host.payloadUnreadable) {
+      // 兜底：库里有 payload、核心却开了新荒地，而 CoreEnv.onSaveRejected 没报过原因。
+      // 同样按"存档不可用"处理——写盘会把玩家唯一的存档盖掉。
       host.payloadUnreadable = true;
+      host.unreadableReason = 'unknown';
       deps.log(
-        `世界 ${row.id} 的存档读不出来（SAVE_VERSION 不符或 payload 损坏）。` +
-          `已禁止写盘以免覆盖唯一存档；迁移策略见 docs/multiplayer.md §4 M1 第 4 条。`
+        `世界 ${row.id} 的存档读不出来（未上报原因）。已禁止写盘以免覆盖唯一存档；` +
+          `迁移策略见 docs/multiplayer.md §4 M1 第 4 条。`
       );
     }
     deps.log(`世界 ${row.id} 已装载（${mode === 'new' ? '新荒地' : '读档'}），seed=${row.seed}`);
@@ -446,6 +451,7 @@ export class HostedWorld {
       this.seed = fresh;
       this.seedDirty = false;
       this.payloadUnreadable = false;
+      this.unreadableReason = null;
     } catch (error) {
       this.deps.log(`重开失败（数据库）：${error instanceof Error ? error.message : String(error)}`);
       link.send(outcomeMessage('newGame', { ok: false, toast: { message: '重开失败，数据库没答应', kind: 'bad' } }));
@@ -776,7 +782,16 @@ export class HostedWorld {
         host.seedDirty = false;
       },
       store: this.store,
-      autoSave: false
+      autoSave: false,
+      onSaveRejected({ reason, version }): void {
+        // 读不出来还继续写盘 = 用一片新荒地盖掉玩家唯一的存档；立刻冻住，并把原因记准
+        host.payloadUnreadable = true;
+        host.unreadableReason = version === null ? reason : `${reason}（存档版本 ${version}）`;
+        host.deps.log(
+          `世界 ${host.worldId} 的存档不可用：${host.unreadableReason}。已禁止写盘以免覆盖唯一存档；` +
+            `策略与后果见 docs/multiplayer.md §4 M1 第 4 条。`
+        );
+      }
     };
   }
 
@@ -794,7 +809,7 @@ export class HostedWorld {
     if (!saved) return null;
     const snapshot = await loadGame(SAVE_SLOT_AUTO, this.store);
     if (!snapshot) {
-      this.deps.log(`worldFull 失败：世界 ${this.worldId} 的 payload 解不出快照`);
+      this.deps.log(`worldFull 失败：世界 ${this.worldId} 的 payload 解不出快照（${this.unreadableReason ?? '原因未上报'}）`);
       this.payloadUnreadable = true;
       return null;
     }

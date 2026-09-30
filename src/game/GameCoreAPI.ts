@@ -22,7 +22,7 @@ import type {
   AnimalDefinition
 } from './types';
 import type { SfxName } from './managers/AudioManager';
-import type { SaveStore } from './systems/SaveSystem';
+import type { SaveRejectReason, SaveStore } from './systems/SaveSystem';
 
 /**
  * 模拟的运行环境注入点（多人服务端的接缝）。
@@ -39,6 +39,11 @@ export interface CoreEnv {
   store?: SaveStore;
   /** 客户端才需要按真实时间节流的自动存档；服务端自己按 tick 落盘，这里关掉 */
   autoSave?: boolean;
+  /**
+   * 有档却被拒绝（版本策略 / payload 损坏）时的通知：boot 会照常开一片新荒地，
+   * 但宿主必须知道——继续写盘就会把玩家唯一那份存档盖掉（服务端据此冻写盘）。
+   */
+  onSaveRejected?(info: { reason: SaveRejectReason; version: number | null }): void;
 }
 
 /** 一次玩家操作的结果，交给 MainScene 决定播什么音效/飘字/提示 */

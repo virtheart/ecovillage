@@ -35,7 +35,7 @@ import {
   speciesOccupants
 } from '../entities/Building';
 import { isHousingBuilding } from '../types';
-import { AutoSave, hasAnySave, loadGame, saveGame } from '../systems/SaveSystem';
+import { AutoSave, hasAnySave, loadGame, loadGameDetailed, saveGame } from '../systems/SaveSystem';
 import { SnapshotProjector, projectHappiness } from '../engine/SnapshotProjector';
 import { TargetSelector, type WorkTarget } from '../engine/TargetSelector';
 import { chooseVerb, pickFertilizer, pickSeedFor, VERB_LABEL, type Verb } from './PlayerVerbs';
@@ -212,7 +212,16 @@ export class GameCore implements GameCoreAPI {
       ecology: adaptEcology(this.ecology, this.definitions())
     });
 
-    const saved = (await hasAnySave(this.env.store)) ? await loadGame(SAVE_SLOT_AUTO, this.env.store) : null;
+    let saved: SaveSnapshot | null = null;
+    if (await hasAnySave(this.env.store)) {
+      const result = await loadGameDetailed(SAVE_SLOT_AUTO, this.env.store);
+      if (result.ok) saved = result.snapshot;
+      // 'empty' 是真的没档；其余四种是"档在，但用不了"——宿主必须据此保住原来那份 payload，
+      // 否则开一片新荒地就把玩家唯一的存档盖掉了。
+      else if (result.reason !== 'empty') {
+        this.env.onSaveRejected?.({ reason: result.reason, version: result.version });
+      }
+    }
     if (saved) this.applySnapshot(saved);
     else this.openNewWorld();
 

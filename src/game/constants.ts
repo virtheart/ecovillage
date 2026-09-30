@@ -101,6 +101,12 @@ export const FOOD_PER_VILLAGER = 1.2;
 
 // --- 存档 ---------------------------------------------------------------
 export const SAVE_VERSION = 3;
+/**
+ * 低于这个版本的存档不再尝试迁移（直接拒绝，不开新档、也不覆盖）。
+ * SAVE_VERSION 从首个发布提交起就是 3，1/2 从未流出去，所以这里等于"只认 3"；
+ * 以后字段演进时把旧版本号往下填，并在 SaveSystem 的 MIGRATIONS 里补对应的一级。
+ */
+export const SAVE_MIN_MIGRATABLE_VERSION = 3;
 export const SAVE_DB_NAME = 'ecovillage';
 export const SAVE_STORE = 'saves';
 export const SAVE_SLOT_AUTO = 'auto';
