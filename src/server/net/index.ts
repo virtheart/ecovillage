@@ -78,7 +78,12 @@ async function main(): Promise<void> {
   const wss = new WebSocketServer({
     noServer: true,
     maxPayload: MAX_MESSAGE_BYTES,
-    perMessageDeflate: { threshold: WDEFLATE_THRESHOLD_BYTES }
+    // 先做成可关：浏览器与 ws 的 permessage-deflate 互操作（分片与上下文保留）在 Node↔Node
+    // 对称实现下测不出来，排查浏览器收不到消息时必须能快速二分。
+    perMessageDeflate:
+      process.env.ECO_WS_DEFLATE === '0'
+        ? false
+        : { threshold: WDEFLATE_THRESHOLD_BYTES }
   });
 
   server.on('upgrade', (req, socket, head) => {
