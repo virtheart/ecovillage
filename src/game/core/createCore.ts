@@ -23,6 +23,7 @@ import {
   type GameState
 } from '../state/GameState';
 import { TimeSystem } from '../systems/TimeSystem';
+import { isAgingTree, stageForAge } from '../systems/ForestrySystem';
 import { WeatherSystem } from '../systems/WeatherSystem';
 import { WaterSystem } from '../systems/WaterSystem';
 import { EcologySystem } from '../systems/EcologySystem';
@@ -279,16 +280,22 @@ export class GameCore implements GameCoreAPI {
     for (const seed of seedResourceNodes(this.world, rng)) {
       const def = RESOURCE_NODES[seed.defId];
       if (!def) continue;
-      const tree = seed.defId.startsWith('tree');
+      const tree = isAgingTree(seed.defId);
+      // 年龄与阶段同源：先按"想长成什么样"抽年龄，再由同一张阶段表反推 stage。
+      // 原来 stage 是 rng.chance(0.75) 单独抽的，与 ageDays 无关，于是第一个日结
+      // `stage = stageForAge(ageDays)` 会把整张图的节点重写成另一套值——
+      // 实测一包 130 KB 的全量资源差量，而且开局 60～900 岁的林子约三成直接被判成 'dead'。
+      // 抽年龄时避开 >700（'dead'）：新荒地上不该天生一片枯木。
+      const ageDays = tree ? (rng.chance(0.25) ? rng.int(60, 89) : rng.int(90, 690)) : rng.int(60, 900);
       const node: ResourceNode = {
         id: uid('res'),
         defId: seed.defId,
         tx: seed.tx,
         ty: seed.ty,
         hp: def.hits,
-        ageDays: rng.int(60, 900),
+        ageDays,
         health: 1,
-        stage: tree ? (rng.chance(0.75) ? 'mature' : 'young') : 'mature'
+        stage: tree ? stageForAge(ageDays) : 'mature'
       };
       this.state.addResource(node);
       this.world.setOccupancy(node.tx, node.ty, { kind: 'resource', refId: node.id });

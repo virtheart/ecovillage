@@ -27,6 +27,8 @@ const outcomes: string[] = [];
 const rejections: string[] = [];
 const hudSeq: { day: number; gold: number; hunger: number; thirst: number; seeds: number; crop: number; bread: number }[] = [];
 const plantStages = new Map<string, string>();
+/** 每一包 stateDiff 的实测大小：按天全量重发资源表这个坑（旧值 128 KB/包）要能被这条当场拦住 */
+const diffPackets: { bytes: number; resources: number; plants: number }[] = [];
 let feet = { tx: 0, ty: 0 };
 let wellSpot: { tx: number; ty: number; terrain: string } | null = null;
 let plantSpot: { tx: number; ty: number; terrain: string } | null = null;
@@ -84,6 +86,11 @@ ws.on('message', (raw: Buffer | string) => {
     });
   }
   if (msg.t === 'stateDiff') {
+    diffPackets.push({
+      bytes: Buffer.byteLength(String(raw)),
+      resources: (msg.patch?.resources ?? []).length,
+      plants: (msg.patch?.plants ?? []).length
+    });
     for (const p of msg.patch?.plants ?? []) plantStages.set(p.id, String(p.stage));
     for (const b of msg.patch?.buildings ?? []) if (b.defId === 'well') wellBuilt = true;
   }
@@ -199,7 +206,9 @@ function finish(): void {
   console.log('协议层拒绝:', JSON.stringify(rejections));
   console.log('服务端 hud 序列（day/gold/hunger/三叶草种/三叶草/面包）:');
   for (const h of hudSeq) console.log(`  day=${h.day} gold=${h.gold} hunger=${h.hunger} thirst=${h.thirst} ${SEED}=${h.seeds} ${CROP}=${h.crop} bread=${h.bread}`);
+  const biggest = diffPackets.reduce((a, b) => (b.bytes > a.bytes ? b : a), { bytes: 0, resources: 0, plants: 0 });
   console.log('服务端承认的作物与阶段:', JSON.stringify([...plantStages.entries()]));
+  console.log(`stateDiff 共 ${diffPackets.length} 包，最大 ${biggest.bytes} B（资源 ${biggest.resources} 项、作物 ${biggest.plants} 项）`);
 
   const bought = outcomes.some((o) => o.includes('buyItem') && o.includes('"ok":true'));
   const nonsenseRejected =
@@ -217,7 +226,9 @@ function finish(): void {
     ['时钟与生长都由服务端推进（fastForward 后 day 前进、阶段不再只是 seed）', dayAdvanced && stageAdvanced],
     ['买到的食物进了背包（服务端投影，第 ' + (hudSeq.findIndex((h) => h.bread > 0) + 1) + ' 帧）', foodHeld],
     [`吃下去 hunger 真的回落（第 ${eatFrame + 1} 帧，服务端数的）`, eatFrame > 0],
-    ['乱来的 op 被拒', nonsenseRejected]
+    ['乱来的 op 被拒', nonsenseRejected],
+    // 生成时的 stage 必须与"按树龄重算"同源，否则第一个日结会把整张图的资源重发一遍
+    [`按天推进后没有全量重发资源表（最大一包 ${biggest.bytes} B / 资源 ${biggest.resources} 项）`, biggest.bytes < 40_000]
   ];
 
   // 喝：井建没建起来 + 喝下去 thirst 有没有回落，分开报，别把"没井"混成"喝不动"

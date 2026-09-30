@@ -152,8 +152,17 @@ gold 250→247→249 对得上，未知 op 在消息校验层被拒。
    立刻 `payloadUnreadable=true` 冻住写盘与命令下发，绝不用新生成的世界盖掉库里唯一那份 payload。
    回归：`scripts/save-version.ts`（`pnpm save:version`，9 项全绿，纯 Node 不需要 Postgres）。
    `MIGRATIONS` 表当前为空是**如实**的：`SAVE_VERSION` 自首个提交起就是 3，1/2 从未流出去。
-3. 过天后一包 ~118 KB 的全量资源差量（`ForestrySystem` 每天给每个节点 `ageDays+1` 并重算 `stage`）：
-   实测仍未消除，`net-e2e` 的 `stateDiff` 首包 128,951 B、`resources=1630`。稳态差量守卫要重做。
+3. ~~过天后一包 ~118 KB 的全量资源差量~~ **已修**（顺带修掉一个玩法 bug）：根因不是差量算法，
+   是**两处 stage 不同源**——`spawnResources` 生成时用 `rng.chance(0.75) ? 'mature' : 'young'`
+   抽阶段，与该节点自带的 `ageDays`（60～900）无关；而 `ForestrySystem.daily()` 每天对
+   **每一个**资源节点做 `stage = stageForAge(ageDays)`。第一个日结因此把整张图的节点重写成
+   另一套值：实测首包 `stateDiff` **128,371 B / 1625 个资源**（`net-e2e` 早前量到 128,951 B）。
+   顺带的玩法后果更严重：石头/草丛也被按树龄改成 'old'/'dead'，而 'dead' 每天掉 0.05 健康、
+   约 19 天枯死；开局 60～900 岁的林子约三成**第一天就被判成枯木**。
+   改法：树龄与阶段同源（生成时就用 `stageForAge(ageDays)`，抽年龄避开 >700 的枯死段），
+   且只有乔木参与树龄/阶段/枯死，非乔木节点的 stage 不再被日结改写。
+   实测：最大一包 `stateDiff` 从 128,371 B 降到 **1,918～3,092 B**；
+   `scripts/net-gameplay.ts` 加了守卫（单包必须 < 40 KB），连跑两次 8 项全绿。
 4. `worldFull` 裸 JSON 实测 **1.66～1.75 MB**（gzip 后的落库 payload 约 839 KB，落盘耗时 82～121 ms，
    单次往返 139～160 ms）。每次重连都重发一份全量，手机蜂窝网下这就是 1.7 MB/次——
    要么做 tile 行程编码/按视野裁剪，要么让重连走"增量补发"而不是全量。

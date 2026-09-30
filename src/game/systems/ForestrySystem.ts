@@ -20,7 +20,18 @@ const FRUIT_HARVESTS = 4; // 成年果树结果次数（§17 多次收获）
 const FRUIT_YIELD_BASE = 3;
 const STUMP_KEY_PREFIX = 'stump:';
 
-function stageForAge(ageDays: number): ResourceNode['stage'] {
+/**
+ * 只有乔木按树龄换阶段。石头/草丛的 `stage` 是外观常量（生成时就是 'mature'），
+ * 让它们跟树龄走会在第一个日结把整张图 2000 来个节点全部改写一遍——
+ * 既是一包 ~130 KB 的全量差量（实测），也是"开局第一天森林集体变老/枯死"这个真 bug。
+ * 判据沿用生成侧的同一约定（`createCore.spawnResources` 里 `defId.startsWith('tree')`）。
+ */
+export function isAgingTree(defId: string): boolean {
+  return defId.startsWith('tree');
+}
+
+/** 树龄 → 阶段。生成与日结共用这一份，别各写一套（两套一不一致就会在第一天大改） */
+export function stageForAge(ageDays: number): ResourceNode['stage'] {
   for (const s of TREE_STAGES) {
     if (ageDays < s.maxAge) return s.stage;
   }
@@ -133,12 +144,16 @@ export class ForestrySystem {
     const { state, defs } = ctx;
     let carbon = 0;
     for (const node of state.resources.values()) {
-      node.ageDays += 1;
-      node.stage = stageForAge(node.ageDays);
+      const tree = isAgingTree(node.defId);
+      if (tree) {
+        node.ageDays += 1;
+        node.stage = stageForAge(node.ageDays);
+      }
       const def = defs.resources[node.defId];
       if (def) {
         const scale = node.stage === 'mature' ? 1 : node.stage === 'young' ? 0.5 : node.stage === 'old' ? 0.7 : node.stage === 'sapling' ? 0.15 : 0;
         carbon += (def.carbonAbsorb ?? 0.02) * scale;
+        if (!tree) continue;
         // 树的健康随年龄缓降；过老或旱涝致死
         const weather = ctx.weather.rain();
         const stress = weather < 0.02 && ctx.time.clock.season === 'summer' ? 0.01 : 0;

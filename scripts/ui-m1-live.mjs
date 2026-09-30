@@ -52,7 +52,8 @@ const chrome = spawn(CHROME, [
 // CDP 口、已经登录好的旧页面，于是"登录门"断言假绿、账号与 worldId 全是上一局的。
 const cleanup = () => {
   try { chrome.kill('SIGKILL'); } catch { /* 已经退了 */ }
-  rmSync(profile, { recursive: true, force: true });
+  // Chrome 刚被杀时可能还在写缓存目录，删不干净不该把一次全绿的实测变成非零退出
+  try { rmSync(profile, { recursive: true, force: true }); } catch { /* 留着下次跑也不影响结论 */ }
 };
 process.on('exit', cleanup);
 process.on('uncaughtException', (error) => {
