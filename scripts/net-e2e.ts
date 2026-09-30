@@ -93,8 +93,8 @@ function nearestResource(snapshot: Record<string, unknown>, px: number, py: numb
   return best;
 }
 
-async function connect(): Promise<WebSocket> {
-  const ws = new WebSocket(URL);
+async function connect(options: { deflate?: boolean } = {}): Promise<WebSocket> {
+  const ws = new WebSocket(URL, { perMessageDeflate: options.deflate !== false });
   await new Promise<void>((resolve, reject) => {
     ws.once('open', () => resolve());
     ws.once('error', reject);
@@ -199,14 +199,18 @@ async function main(): Promise<void> {
   // 断言 welcome 真的把令牌发下来了：这是"刷新页面自动回村"唯一的前提
   token = (welcome2.session as { token?: string }).token ?? '';
   console.log(`welcome 带回 token：${token.length > 20 ? '是（' + token.length + ' 字符）' : '否 —— 会话无法续期'}`);
-  const worldRow = await (async () => {
+  // 库内校验需要能直连数据库：dev 模式给 DATABASE_URL 就行；部署模式的 db 不对外开端口
+  // （compose 里刻意不发布），那时改用 `docker exec ecovillage-db psql -U ecovillage -d ecovillage -c
+  //  "SELECT octet_length(save_payload) FROM worlds"`。连不上就明确说跳过，别让它把整条探针打死。
+  try {
     const { Pool } = await import('pg');
-    const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 4_000 });
     const r = await pool.query<{ seed: string; bytes: number }>('SELECT seed, octet_length(save_payload) AS bytes FROM worlds');
     await pool.end();
-    return r.rows;
-  })();
-  console.log('库里世界记录：', JSON.stringify(worldRow));
+    console.log('库里世界记录：', JSON.stringify(r.rows));
+  } catch (error) {
+    console.log('库里世界记录：跳过（DATABASE_URL 连不上：' + (error instanceof Error ? error.message : String(error)) + '）');
+  }
 
   const ws3 = await connect();
   send(ws3, { t: 'hello', token });
@@ -214,6 +218,32 @@ async function main(): Promise<void> {
   const full3 = await waitFor(ws3, (m) => m.t === 'worldFull', 30_000);
   console.log(`hello 重连成功：${JSON.stringify(welcome3.session)} seed 一致=${Number(full3.seed) === firstSeed} worldFull ${bytes(full3)}B`);
   ws3.close();
+
+  // ---- 链路真实字节
+  // ws 在派发 message 事件之前就把压缩帧解压了，所以"到底走了多少网线"只能读 socket 计数。
+  // 这个数字决定 worldFull（裸 1.7 MB）该怎么瘦：压缩已经够省就先不动协议，
+  // 不省才值得做"客户端按 seed 自生成 + 服务端只发差量"那套改造。
+  const socketRead = (w: WebSocket): number =>
+    (w as unknown as { _socket?: { bytesRead?: number } })._socket?.bytesRead ?? 0;
+  const wireOf = async (deflate: boolean): Promise<{ wire: number; plain: number; head: number }> => {
+    const w = await connect({ deflate });
+    const before = socketRead(w);
+    send(w, { t: 'login', user: USER, pass: PASS });
+    const full = await waitFor(w, (m) => m.t === 'worldFull', 30_000);
+    const after = socketRead(w);
+    w.close();
+    return { wire: Math.max(0, after - before), plain: bytes(full), head: String(full.t).length };
+  };
+  const onWire = await wireOf(true);
+  const offWire = await wireOf(false);
+  if (onWire.wire === 0 || offWire.wire === 0) {
+    console.log('链路字节量不到（socket 计数为 0）——这条测量本身失败，别当成"压缩够用"');
+  } else {
+    console.log(
+      `worldFull 链路实测：开压缩 ${onWire.wire} B、关压缩 ${offWire.wire} B、解出来的裸 JSON ${onWire.plain} B ` +
+        `→ 压缩省了 ${(100 - (100 * onWire.wire) / offWire.wire).toFixed(1)}%`
+    );
+  }
 
   console.log('=== 消息尺寸汇总（去重取每种第一条）===');
   const seen = new Set<string>();
